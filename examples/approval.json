@@ -1,0 +1,124 @@
+{
+  "name": "Order approval",
+  "active": false,
+  "nodes": [
+    {
+      "id": "new",
+      "name": "New order",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        200
+      ],
+      "typeVersion": 1,
+      "parameters": {
+        "path": "approval"
+      }
+    },
+    {
+      "id": "check",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        240,
+        200
+      ],
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.approved }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save order",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        480,
+        100
+      ],
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "insert"
+      }
+    },
+    {
+      "id": "review",
+      "name": "Ask for review",
+      "type": "n8n-nodes-base.slack",
+      "position": [
+        480,
+        300
+      ],
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "post"
+      }
+    },
+    {
+      "id": "email",
+      "name": "Send receipt",
+      "type": "n8n-nodes-base.gmail",
+      "position": [
+        720,
+        100
+      ],
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "send"
+      }
+    }
+  ],
+  "connections": {
+    "New order": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Save order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save order": {
+      "main": [
+        [
+          {
+            "node": "Send receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

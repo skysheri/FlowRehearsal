@@ -1,0 +1,126 @@
+{
+  "name": "Order fulfillment · keyed",
+  "active": false,
+  "nodes": [
+    {
+      "id": "new",
+      "name": "New order",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        200
+      ],
+      "typeVersion": 1,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "example-order"
+      }
+    },
+    {
+      "id": "charge",
+      "name": "Charge card",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        250,
+        200
+      ],
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.stripe.com/v1/charges",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.body.orderId }}"
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "save",
+      "name": "Save order",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        500,
+        200
+      ],
+      "typeVersion": 2.5,
+      "parameters": {
+        "operation": "insert"
+      }
+    },
+    {
+      "id": "mail",
+      "name": "Send receipt",
+      "type": "n8n-nodes-base.gmail",
+      "position": [
+        750,
+        100
+      ],
+      "typeVersion": 2.1,
+      "parameters": {
+        "resource": "message",
+        "operation": "send"
+      }
+    },
+    {
+      "id": "notify",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.slack",
+      "position": [
+        750,
+        300
+      ],
+      "typeVersion": 2.2,
+      "parameters": {
+        "resource": "message",
+        "operation": "post"
+      }
+    }
+  ],
+  "connections": {
+    "New order": {
+      "main": [
+        [
+          {
+            "node": "Charge card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Charge card": {
+      "main": [
+        [
+          {
+            "node": "Save order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save order": {
+      "main": [
+        [
+          {
+            "node": "Send receipt",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

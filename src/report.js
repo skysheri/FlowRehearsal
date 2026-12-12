@@ -1,0 +1,81 @@
+import { scenarios, outcomes } from "./simulate.js";
+import { KINDS } from "./workflow.js";
+
+// The report boundary deliberately excludes workflow objects, event values,
+// original names, identifiers, connection URLs, parameters and credentials.
+export function report(run) {
+  const { mode, start, target, retries, totals, stats, log, findings, traversed } = run;
+  return { mode, start, target, retries, totals, stats, log, findings, traversed };
+}
+export function serialize(result, format = "text") {
+  const data = result.before
+    ? {
+        before: report(result.before),
+        after: report(result.after),
+        pairs: result.pairs,
+        delta: result.delta,
+      }
+    : report(result);
+  if (format === "json") return JSON.stringify(data, null, 2) + "\n";
+  if (!["text", "markdown"].includes(format)) throw Error("Unknown report format.");
+  const heading = format === "markdown" ? "## " : "";
+  const lines = [
+    heading + "FlowRehearsal · Offline simulation",
+    "",
+    "Estimated effects only. No workflow steps were executed.",
+    "",
+  ];
+  for (const [label, run] of data.before
+    ? [
+        ["Baseline", data.before],
+        ["Candidate", data.after],
+      ]
+    : [["Scenario", data]]) {
+    lines.push(
+      heading + label + " · " + scenarios[run.mode][0],
+      "Entry #" +
+        (run.start + 1) +
+        (run.target === null
+          ? ""
+          : " · Target #" + (run.target + 1) + " · Retries " + (run.retries ?? "from workflow")),
+      "",
+    );
+    for (const [k, v] of Object.entries(run.totals)) lines.push("- " + k + " = " + v);
+    lines.push("", heading + "Findings", "");
+    if (!run.findings.length) lines.push("No risks detected within the model.");
+    for (const f of run.findings)
+      lines.push(
+        "- [" +
+          f.severity +
+          "] " +
+          (f.index === null ? "" : "#" + (f.index + 1) + " ") +
+          f.title +
+          ". " +
+          f.detail +
+          " " +
+          f.tip,
+      );
+    lines.push("", heading + "Execution log", "");
+    for (const l of run.log)
+      lines.push(
+        "- Event " +
+          l.delivery +
+          " / #" +
+          (l.index + 1) +
+          " " +
+          KINDS[run.stats[l.index].kind] +
+          " / attempt " +
+          l.attempt +
+          " / " +
+          outcomes[l.outcome] +
+          (l.effect ? " / " + (l.duplicate ? "duplicate" : "effect") : ""),
+      );
+    lines.push("");
+  }
+  if (data.delta) {
+    lines.push(heading + "Change from baseline", "");
+    for (const [k, v] of Object.entries(data.delta))
+      lines.push("- " + k + " = " + (v > 0 ? "+" : "") + v);
+  }
+  return lines.join("\n") + "\n";
+}
