@@ -3,13 +3,23 @@
 [![Checks](https://github.com/skysheri/FlowRehearsal/actions/workflows/check.yml/badge.svg)](https://github.com/skysheri/FlowRehearsal/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-5348e8)](LICENSE)
 
-**Test your automations before they touch production.** Import an n8n workflow and simulate what happens when an event arrives twice, a payment reply disappears or a service goes down. Inspect the affected steps and compare a proposed fix.
+**What happens when an n8n payment succeeds but the reply gets lost?** FlowRehearsal simulates retries, duplicate webhooks and outages in your browser. Compare two workflows without contacting live services.
 
-[Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/download/v0.1.0/FlowRehearsal-offline.html) · [Examples](examples) · [Model and limitations](docs/model.md) · [По-русски](docs/ru.md)
+**[Try the interactive demo](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/)** · [Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/download/v0.1.0/FlowRehearsal-offline.html) · [Examples](examples) · [По-русски](docs/ru.md)
 
-![FlowRehearsal showing an order with two simulated charges, one database write, a receipt and a team notification](docs/simulator.png)
+[![Try the demo. Two simulated charges for a single $84 order appear on the workflow map.](docs/interactive-demo.jpg)](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/)
 
-## Try a lost payment response
+## One order, two charges
+
+1. Open the [live demo](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/) and press **Play simulation**. The first $84 charge succeeds. The reply never arrives, so a retry brings the simulated total to **$168**.
+2. Turn on **Use idempotency key**. A provider that honors the same key for both requests now charges **$84** once.
+3. Switch to **Duplicate event**. The payment stays protected. Why do the receipt and team notification still go out twice?
+
+[Walk through both failures](docs/n8n-retries.md) · [Model and limitations](docs/model.md) · [Suggest a scenario](https://github.com/skysheri/FlowRehearsal/issues)
+
+The demo uses a sample order and needs no sign-in. Imported JSON stays in the current tab. The offline download opens directly in the simulator.
+
+## Run the offline simulator
 
 1. Download **FlowRehearsal-offline.html** from [Releases](https://github.com/skysheri/FlowRehearsal/releases) and open it in a recent desktop browser. The app includes the fonts, icons, examples and simulation engine. No server, sign-in or installation is required.
 2. In the **Order fulfillment** example, open **Execution log**. The first charge took effect but the reply was lost. The retry succeeded. The customer could be charged twice even though the workflow sent only one receipt.
