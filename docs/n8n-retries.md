@@ -2,7 +2,7 @@
 
 An order for $84 arrives. The payment provider accepts the charge, but its response gets lost. The HTTP Request node tries again. The second request succeeds, and the customer gets one receipt.
 
-The workflow can look healthy even when the customer sees two charges. [Play the example in FlowRehearsal](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/) to follow the two attempts. You can try it without an n8n account, credentials or a live payment.
+The workflow can look healthy even when the customer sees two charges. [Play the example in FlowRehearsal](https://skysheri.github.io/FlowRehearsal/) to follow the two attempts. You can try it without an n8n account, credentials or a live payment.
 
 ## Which step ran twice?
 
@@ -36,6 +36,6 @@ node bin/flowrehearsal.js examples/order.json --compare examples/order-keyed.jso
 
 These counts are estimates for the included examples. FlowRehearsal models a [subset of n8n behavior](model.md). Verify your workflow with a test provider before enabling real payments.
 
-[Try the demo](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/) · [Suggest a failure case on GitHub](https://github.com/skysheri/FlowRehearsal/issues)
+[Try the demo](https://skysheri.github.io/FlowRehearsal/) · [Suggest a failure case on GitHub](https://github.com/skysheri/FlowRehearsal/issues)
 
 For public feedback, describe the trigger, the step that retried and the expected outcome using invented data. Keep real workflow exports, customer details and credentials private.

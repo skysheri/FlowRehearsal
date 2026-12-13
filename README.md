@@ -5,13 +5,13 @@
 
 **What happens when an n8n payment succeeds but the reply gets lost?** FlowRehearsal simulates retries, duplicate webhooks and outages in your browser. Compare two workflows without contacting live services.
 
-**[Try the interactive demo](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/)** · [Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/download/v0.1.0/FlowRehearsal-offline.html) · [Examples](examples) · [По-русски](docs/ru.md)
+**[Try the interactive demo](https://skysheri.github.io/FlowRehearsal/)** · [Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/download/v0.1.0/FlowRehearsal-offline.html) · [Examples](examples) · [По-русски](docs/ru.md)
 
-[![Try the demo. Two simulated charges for a single $84 order appear on the workflow map.](docs/interactive-demo.jpg)](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/)
+[![Try the demo. Two simulated charges for a single $84 order appear on the workflow map.](docs/interactive-demo.jpg)](https://skysheri.github.io/FlowRehearsal/)
 
 ## One order, two charges
 
-1. Open the [live demo](https://flowrehearsal.resourcefulbluebell33.chatgpt.site/) and press **Play simulation**. The first $84 charge succeeds. The reply never arrives, so a retry brings the simulated total to **$168**.
+1. Open the [live demo](https://skysheri.github.io/FlowRehearsal/) and press **Play simulation**. The first $84 charge succeeds. The reply never arrives, so a retry brings the simulated total to **$168**.
 2. Turn on **Use idempotency key**. A provider that honors the same key for both requests now charges **$84** once.
 3. Switch to **Duplicate event**. The payment stays protected. Why do the receipt and team notification still go out twice?
 
