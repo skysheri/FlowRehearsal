@@ -1,10 +1,15 @@
+import { recover, isRecovery, recoveryModes, recoveryLabels } from "./recovery.js";
 import { evaluateCondition, isObject, matchNode, resolve } from "./workflow.js";
 
 export const scenarios = {
+  ...recoveryModes,
   normal: ["Normal run", "Deliver the event once. Every service responds."],
   replay: ["Duplicate event", "Deliver the same event twice, including its original identifiers."],
   lost: ["Lost response", "The service completes the first action, but the reply never arrives."],
-  transient: ["Temporary failure", "The first attempt fails before any change. A retry can recover."],
+  transient: [
+    "Temporary failure",
+    "The first attempt fails before any change. A retry can recover.",
+  ],
   outage: ["Service outage", "The selected service fails before every attempt."],
 };
 export const injects = (mode) => ["lost", "transient", "outage"].includes(mode);
@@ -18,6 +23,7 @@ export const effects = {
   request: "API change",
 };
 export const outcomes = {
+  ...recoveryLabels,
   success: "Completed",
   failed: "Service failure",
   lost: "Response lost",
@@ -48,6 +54,13 @@ function settings(flow, options) {
 export function simulate(flow, options = {}) {
   const config = settings(flow, options);
   const { mode, start, target, retries, event } = config;
+  if (
+    isRecovery(mode) ||
+    (mode === "replay" && options.journal !== undefined && options.journal !== "off")
+  ) {
+    const route = simulate(flow, { mode: "normal", start, event });
+    return recover(flow, options, route);
+  }
   const stats = flow.nodes.map((n) => ({
     index: n.index,
     kind: n.kind,
@@ -145,7 +158,8 @@ export function simulate(flow, options = {}) {
             s.attempts++;
             if (attempt > 1) s.retries++;
             const lost = affected && mode === "lost" && attempt === 1;
-            const rejected = affected && (mode === "outage" || (mode === "transient" && attempt === 1));
+            const rejected =
+              affected && (mode === "outage" || (mode === "transient" && attempt === 1));
             const suppressed = n.effect && !rejected && guarded && s.effects > 0;
             const effect = n.effect && !rejected && !suppressed;
             const duplicate = effect && s.effects > 0;
@@ -244,7 +258,11 @@ export function simulate(flow, options = {}) {
   }
   const severity = { high: 0, warning: 1, info: 2 };
   findings.sort((a, b) => severity[a.severity] - severity[b.severity]);
-  const totals = { nodes: flow.nodes.length, reached: stats.filter((s) => s.visits).length, deliveries };
+  const totals = {
+    nodes: flow.nodes.length,
+    reached: stats.filter((s) => s.visits).length,
+    deliveries,
+  };
   for (const k of ["attempts", "effects", "duplicates", "retries", "protected", "failures"])
     totals[k] = stats.reduce((v, s) => v + s[k], 0);
   return { mode, start, target, retries, totals, stats, log, findings, traversed: [...traversed] };

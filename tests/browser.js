@@ -154,3 +154,94 @@ test("narrow screens keep the page within the viewport", async () => {
     }
   }
 });
+
+test("the public build opens the race and switches to an atomic claim offline", async () => {
+  const demo = "dist/index.html";
+  if (process.env.INLINE_TEST === "1") {
+    await page.goto("about:blank");
+    await page.setContent(readFileSync(demo, "utf8"));
+  } else await page.goto(pathToFileURL(demo).href);
+  assert.match(await text("h1"), /One order/);
+  await click("race");
+  assert.match(await text(".recovery"), /Review needed/);
+  assert.equal(await page.locator(".recovery td .review").count(), 4);
+  assert.equal(
+    await page
+      .locator(".receipts b")
+      .allTextContents()
+      .then((x) => x.filter((t) => t.includes("200")).length),
+    2,
+  );
+  assert.ok(parseInt(await text("#percent")) >= 80);
+  await click("swapClaim");
+  assert.match(await text(".recovery"), /Checks passed/);
+  assert.equal(await page.locator(".recovery td .pass").count(), 4);
+  assert.match(await text(".receipts"), /202 Already processing/);
+  await click("log");
+  assert.match(await text(".results"), /Already processing/);
+});
+test("resume, conflict and unconfirmed payment controls drive the journal", async () => {
+  await choose("mode", "resume");
+  assert.equal(await page.inputValue("#target"), "2");
+  await click("run");
+  assert.match(await text(".receipts"), /200 Resumed/);
+  await choose("mode", "changed");
+  await click("run");
+  assert.match(await text(".receipts"), /409 Payload conflict/);
+  await choose("mode", "unknown");
+  await choose("lookup", "absent");
+  await page.fill("#age", "29");
+  await click("run");
+  assert.match(await text(".recovery"), /Within provider timeout/);
+  assert.equal(
+    await page.locator(".recovery td").getByText("Not reached", { exact: true }).count(),
+    3,
+  );
+  await page.fill("#age", "30");
+  await click("run");
+  assert.match(await text(".recovery"), /Retried with the same key/);
+  await choose("lookup", "unknown");
+  await click("run");
+  assert.match(await text(".receipts"), /503 Needs review/);
+  assert.match(await text(".recovery"), /started/);
+  for (const width of [320, 390, 720, 850, 1024]) {
+    await page.setViewportSize({ width, height: 820 });
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "recovery " + width,
+    );
+  }
+});
+test("sequential replay can return already processed and restore journal settings", async () => {
+  await choose("mode", "replay");
+  await choose("journal", "atomic");
+  await click("run");
+  assert.match(await text(".recovery"), /200 Already processed/);
+  await click("reset");
+  await click("run");
+  await click("history");
+  await page.click('[data-restore="2"]');
+  assert.equal(await page.inputValue("#journal"), "atomic");
+  assert.match(await text(".recovery"), /200 Already processed/);
+});
+
+test("the changed payload editor handles a matching synthetic write and hides values", async () => {
+  await choose("mode", "changed");
+  await click("write");
+  assert.match(await page.inputValue("textarea"), /simulatedRevision/);
+  await page.fill("textarea", JSON.stringify(example("event")));
+  await click("apply");
+  await click("run");
+  assert.match(await text(".receipts"), /200 Already processed/);
+  await click("write");
+  await page.fill("textarea", '{"internal":"private-second-write"}');
+  await click("apply");
+  await click("run");
+  assert.match(await text(".receipts"), /409 Payload conflict/);
+  await click("export");
+  const pending = page.waitForEvent("download");
+  await click("json");
+  const body = readFileSync(await (await pending).path(), "utf8");
+  assert.doesNotMatch(body, /private-second-write|DEMO-1042/);
+  assert.equal(JSON.parse(body).recovery.passed, false);
+});

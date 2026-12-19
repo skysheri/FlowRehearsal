@@ -8,14 +8,32 @@
       content="default-src 'none'; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <meta name="theme-color" content="#ffffff" />
-    <title>FlowRehearsal — n8n workflow simulator</title>
+    <meta name="description" content="Simulate n8n retries and duplicate webhooks in your browser. Inspect the effects and compare two versions with synthetic data." />
+    <link rel="canonical" href="./" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FlowRehearsal" />
+    <meta property="og:title" content="One order. Two charges? Test n8n retries with FlowRehearsal" />
+    <meta property="og:description" content="Follow an $84 payment after a lost response. Replay the retry with an idempotency key and compare both outcomes in your browser." />
+    <meta property="og:image" content="https://raw.githubusercontent.com/skysheri/FlowRehearsal/main/docs/interactive-demo.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="750" />
+    <meta property="og:image:alt" content="An n8n order workflow retries an $84 payment and shows two simulated charges totaling $168." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FlowRehearsal · Interactive n8n workflow simulator</title>
     <link rel="icon" href="data:image/svg+xml,__ICON__" />
     <style>
       /*CSS*/
     </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <main class="wrap">
+        <h1>FlowRehearsal</h1>
+        <p>Simulate n8n workflow retries and duplicate webhooks in your browser. Follow an $84 order, see how a lost response can lead to two charges and compare the result with an idempotency key.</p>
+        <a class="link" href="https://github.com/skysheri/FlowRehearsal">Read the guide and download the offline simulator</a>
+      </main>
+    </div>
     <dialog id="dialog" aria-labelledby="modal-title"></dialog>
     <div id="toast" role="status"></div>
     <input type="file" id="file" hidden accept=".json,application/json" />

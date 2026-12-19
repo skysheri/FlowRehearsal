@@ -35,9 +35,10 @@ const html = read("web/index.html")
   .replace("__HASH__", hash)
   .replace("/*CSS*/", () => css)
   .replace(/<script>\s*\/\*JS\*\/\s*<\/script>/, () => "<script>" + js + "</script>");
-const notices = ["LICENSE", inter + "LICENSE", "node_modules/lucide/LICENSE"].map(read).join("\n\n");
+const notices = ["LICENSE", inter + "LICENSE", "node_modules/lucide/LICENSE"]
+  .map(read)
+  .join("\n\n");
 mkdirSync("dist", { recursive: true });
-writeFileSync(
-  "dist/FlowRehearsal-offline.html",
-  html + "\n<!--\n" + notices.replaceAll("--", "–") + "\n-->\n",
-);
+const standalone = html + "\n<!--\n" + notices.replaceAll("--", "–") + "\n-->\n";
+writeFileSync("dist/FlowRehearsal-offline.html", standalone);
+writeFileSync("dist/index.html", standalone.replace("<body>", '<body data-view="live">'));

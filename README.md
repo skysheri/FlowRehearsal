@@ -5,7 +5,7 @@
 
 **What happens when an n8n payment succeeds but the reply gets lost?** FlowRehearsal simulates retries, duplicate webhooks and outages in your browser. Compare two workflows without contacting live services.
 
-**[Try the interactive demo](https://skysheri.github.io/FlowRehearsal/)** · [Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/download/v0.1.0/FlowRehearsal-offline.html) · [Examples](examples) · [По-русски](docs/ru.md)
+**[Try the interactive demo](https://skysheri.github.io/FlowRehearsal/)** · [Download the offline app](https://github.com/skysheri/FlowRehearsal/releases/latest/download/FlowRehearsal-offline.html) · [Examples](examples) · [По-русски](docs/ru.md)
 
 [![Try the demo. Two simulated charges for a single $84 order appear on the workflow map.](docs/interactive-demo.jpg)](https://skysheri.github.io/FlowRehearsal/)
 
@@ -18,6 +18,14 @@
 [Walk through both failures](docs/n8n-retries.md) · [Model and limitations](docs/model.md) · [Suggest a scenario](https://github.com/skysheri/FlowRehearsal/issues)
 
 The demo uses a sample order and needs no sign-in. Imported JSON stays in the current tab. The offline download opens directly in the simulator.
+
+## When two webhooks arrive at once
+
+Select **Test concurrent webhooks** in the demo. Two simulated workers both see an empty journal. Both requests return 200. The order, payment, receipt and team notification each happen twice.
+
+Select **Try atomic claim**. One worker now reserves the event and step in a single write. The second gets 202 and stops. Check the four **1 / 1** results in the step journal. Use **Execution log** to see how the two deliveries interleave.
+
+Try **Interrupted delivery** next. Leave **Stop after** set to **Save order** and run the rehearsal. Delivery two skips the payment and insert, then sends the missing receipt and notification.
 
 ## Run the offline simulator
 
@@ -33,6 +41,10 @@ You can also select the workflow title and choose **Order approval**. Set `body.
 
 | Scenario | What the model does |
 | --- | --- |
+| Concurrent webhooks | Interleave two deliveries at the journal claim. Compare atomic and separate writes. |
+| Interrupted delivery | Stop after a completed step and resume unfinished work. |
+| Unconfirmed action | Pause before recording completion. Test an expired claim and a provider lookup. |
+| Changed payload | Change the intended write under the same event and step. Block a conflict. |
 | Normal run | Deliver one event with successful service responses. |
 | Duplicate event | Deliver the same event twice. Count repeated effects at each step. |
 | Lost response | Complete the first action, lose its response, then honor the retry budget. |
@@ -60,18 +72,31 @@ node bin/flowrehearsal.js examples/order.json \
   --format json --fail-on regression
 ```
 
+Check each expected effect and the second delivery response. The first command deliberately exits with code 2. The second passes with the same workflow and an atomic claim.
+
+```sh
+node bin/flowrehearsal.js examples/order.json --scenario concurrent --journal check --fail-on effects
+node bin/flowrehearsal.js examples/order.json --scenario concurrent --journal atomic --fail-on effects
+node bin/flowrehearsal.js examples/order.json --scenario resume --target "Save order" --format json
+node bin/flowrehearsal.js examples/order.json --scenario unknown --lookup absent --age 60 --timeout 30 --retries 1
+```
+
 | Option | Meaning |
 | --- | --- |
 | `--start NAME` | Select a trigger by exact name. Defaults to the first enabled trigger. |
 | `--target NAME` | Select the service affected by the fault. Defaults to the first modeled service. |
 | `--retries 0..4` | Override extra attempts at the target. Otherwise each workflow supplies its own setting. |
-| `--scenario` | `normal` (default), `replay`, `lost`, `transient` or `outage` |
+| `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown` or `changed` |
+| `--journal` | `atomic` (single conditional claim) or `check` (separate read and write). New replay scenarios default to atomic. Plain `replay` keeps the original unguarded behavior unless a journal is selected. |
+| `--lookup` | Simulate `found`, `absent` or `unknown` for an unconfirmed action. |
+| `--age` and `--timeout` | Whole seconds since the first attempt and before reconciliation, respectively. Defaults are 60 and 30. |
+| `--replay-payload FILE` | JSON object for the second intended write at the selected step in `changed`. Defaults to a synthetic revision. |
 | `--event FILE` | JSON object for conditions and keys. Defaults to an empty object. |
 | `--compare FILE` | Evaluate a candidate against the first file. |
 | `--format` | `text`, `markdown` or `json` |
-| `--fail-on` | `duplicate`, `warning` (warning or high), or `regression` (comparison only) |
+| `--fail-on` | `duplicate`, `warning` (warning or high), `regression` (comparison only), or `effects` (journal checks) |
 
-Exit code **0** means the run completed and any requested policy passed. **1** means invalid input. **2** means the policy failed. With two files, the duplicate and warning policies apply to the candidate.
+Exit code **0** means the run completed and any requested policy passed. **1** means invalid input. **2** means the policy failed. With two files, the duplicate, warning and effects policies apply to the candidate.
 
 ## Privacy
 
@@ -89,7 +114,7 @@ npx playwright install chromium
 npm run test:ui
 ```
 
-The build produces `dist/FlowRehearsal-offline.html`. Set `CHROMIUM_PATH` to use an existing Chrome or Chromium executable. Browser checks open the artifact from disk with networking disabled. For environments that disallow file navigation, `INLINE_TEST=1` loads its exact contents into the test page.
+The build produces `dist/FlowRehearsal-offline.html` and the Pages entry `dist/index.html` from the same source. Set `CHROMIUM_PATH` to use an existing Chrome or Chromium executable. Browser checks open the artifact from disk with networking disabled. For environments that disallow file navigation, `INLINE_TEST=1` loads its exact contents into the test page.
 
 The simulation engine and report writer live in [src](src), the visual workspace in [web](web) and the CLI in [bin](bin). The [checks workflow](.github/workflows/check.yml) tests the same standalone artifact it uploads.
 

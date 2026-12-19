@@ -64,3 +64,66 @@ test("CLI handles errors without printing input paths or values", () => {
     assert.equal(res.stdout, "");
   }
 });
+test("CI checks effects independently of successful responses", () => {
+  const race = cli(
+    file,
+    "--scenario",
+    "concurrent",
+    "--journal",
+    "check",
+    "--fail-on",
+    "effects",
+    "--format",
+    "json",
+  );
+  assert.equal(race.status, 2);
+  assert.equal(JSON.parse(race.stdout).recovery.responses[1].status, 200);
+  assert.equal(cli(file, "--scenario", "concurrent", "--fail-on", "effects").status, 0);
+  assert.equal(
+    cli(
+      file,
+      "--scenario",
+      "unknown",
+      "--lookup",
+      "absent",
+      "--age",
+      "15",
+      "--timeout",
+      "30",
+      "--fail-on",
+      "effects",
+    ).status,
+    2,
+  );
+  assert.equal(
+    cli(file, "--scenario", "unknown", "--lookup", "absent", "--age", "30", "--fail-on", "effects")
+      .status,
+    0,
+  );
+  assert.equal(cli(file, "--scenario", "changed", "--fail-on", "effects").status, 2);
+  assert.equal(
+    cli(
+      file,
+      "--scenario",
+      "changed",
+      "--event",
+      "examples/event.json",
+      "--replay-payload",
+      "examples/event.json",
+      "--fail-on",
+      "effects",
+    ).status,
+    0,
+  );
+});
+test("invalid journal switches do not fall back to a normal run", () => {
+  for (const args of [
+    ["--journal", "atomic"],
+    ["--fail-on", "effects"],
+    ["--scenario", "unknown", "--timeout", "0"],
+    ["--scenario", "unknown", "--age", "1s"],
+    ["--scenario", "resume", "--lookup", "absent"],
+  ]) {
+    assert.equal(cli(file, ...args).status, 1);
+  }
+});

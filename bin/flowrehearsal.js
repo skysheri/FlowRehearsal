@@ -3,20 +3,26 @@ import { parseArgs } from "node:util";
 import { statSync, readFileSync } from "node:fs";
 import { parseJSON, prepare, MAX_BYTES } from "../src/workflow.js";
 import { simulate, compare } from "../src/simulate.js";
+import { isRecovery } from "../src/recovery.js";
 import { serialize } from "../src/report.js";
 
 const help = `FlowRehearsal · offline n8n workflow simulation
 
   node bin/flowrehearsal.js workflow.json [options]
 
-  --scenario normal|replay|lost|transient|outage  (default normal)
-  --target NAME     Service step for an injected fault (default first)
+  --scenario normal|replay|lost|transient|outage|concurrent|resume|unknown|changed  (default normal)
+  --target NAME     Fault target or replay checkpoint (resume defaults to first write)
+  --journal atomic|check   Claim strategy for replay checks (default atomic)
+  --lookup found|absent|unknown   Provider result in unknown (default found)
+  --age SECONDS      Time since the unconfirmed attempt (default 60)
+  --timeout SECONDS  Provider timeout (default 30)
+  --replay-payload FILE   Replacement write at the changed checkpoint
   --start NAME      Entry point (default first enabled trigger)
   --retries 0..4    Override the target's retry count
   --event FILE      Test event as a JSON object
   --compare FILE    Rehearse a second workflow with the same scenario
   --format text|json|markdown
-  --fail-on duplicate|warning|regression
+  --fail-on duplicate|warning|regression|effects
   --help
 
 Exit codes: 0 completed, 1 invalid input, 2 policy failed.
@@ -38,7 +44,21 @@ function select(flow, name) {
   return node.index;
 }
 function main() {
-  const keys = ["scenario", "target", "start", "retries", "event", "compare", "format", "fail-on"];
+  const keys = [
+    "scenario",
+    "target",
+    "start",
+    "retries",
+    "event",
+    "compare",
+    "format",
+    "fail-on",
+    "journal",
+    "lookup",
+    "age",
+    "timeout",
+    "replay-payload",
+  ];
   let parsed;
   try {
     parsed = parseArgs({
@@ -55,22 +75,49 @@ function main() {
   if (v.help) return process.stdout.write(help);
   if (positionals.length !== 1) throw Error("Provide one workflow file. See --help.");
   const policy = v["fail-on"];
-  if (policy !== undefined && !["duplicate", "warning", "regression"].includes(policy))
+  if (policy !== undefined && !["duplicate", "warning", "regression", "effects"].includes(policy))
     throw Error("Invalid policy.");
   if (policy === "regression" && !v.compare) throw Error("Regression checks require --compare.");
-  if (v.retries !== undefined && !/^[0-4]$/.test(v.retries)) throw Error("Expected 0 to 4 retries.");
+  if (v.retries !== undefined && !/^[0-4]$/.test(v.retries))
+    throw Error("Expected 0 to 4 retries.");
+  const recovery = isRecovery(v.scenario) || (v.scenario === "replay" && v.journal !== undefined);
+  if (v.journal !== undefined && (!recovery || !["check", "atomic"].includes(v.journal)))
+    throw Error("Choose check or atomic with a replay scenario.");
+  if (policy === "effects" && !recovery)
+    throw Error("Effect checks require a replay scenario with a journal.");
+  if (v["replay-payload"] !== undefined && v.scenario !== "changed")
+    throw Error("A second write requires the changed scenario.");
+  if (v.scenario !== "unknown" && [v.lookup, v.age, v.timeout].some((x) => x !== undefined))
+    throw Error("Provider settings require the unknown scenario.");
+  if (recovery && v.retries !== undefined && v.scenario !== "unknown")
+    throw Error("Only an unknown action can retry during replay checks.");
+  if (["replay", "concurrent"].includes(v.scenario) && v.target !== undefined)
+    throw Error("This scenario applies to the whole workflow.");
+  function seconds(value) {
+    if (value === undefined) return undefined;
+    if (!/^\d+$/.test(value)) throw Error("Use whole seconds.");
+    return Number(value);
+  }
   const flow = prepare(read(positionals[0]));
   const options = {
     mode: v.scenario,
+    journal: v.journal,
+    lookup: v.lookup,
+    age: seconds(v.age),
+    timeout: seconds(v.timeout),
+    replayPayload: v["replay-payload"] !== undefined ? read(v["replay-payload"]) : undefined,
     start: select(flow, v.start),
     target: select(flow, v.target),
     retries: v.retries === undefined ? null : Number(v.retries),
     event: v.event ? read(v.event) : {},
   };
-  const result = v.compare ? compare(flow, prepare(read(v.compare)), options) : simulate(flow, options);
+  const result = v.compare
+    ? compare(flow, prepare(read(v.compare)), options)
+    : simulate(flow, options);
   process.stdout.write(serialize(result, v.format));
   const checked = result.after ?? result;
   if (
+    (policy === "effects" && !checked.recovery.passed) ||
     (policy === "duplicate" && checked.totals.duplicates) ||
     (policy === "warning" && checked.findings.some((f) => f.severity !== "info")) ||
     (policy === "regression" && (result.delta.duplicates > 0 || result.delta.failures > 0))

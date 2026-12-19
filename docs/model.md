@@ -9,7 +9,7 @@ A run estimates how one JSON event could travel through one exported workflow. A
 * Each reachable step receives at most one visit per delivery. Multiple incoming paths collapse to one visit. A failed branch stops independently. A real execution can schedule or cancel other branches differently.
 * Disabled nodes pass through their first output without a service call. Normal outputs use port 0. A configured error output uses port 1. Continue-on-fail can also forward on port 0.
 * Retry on Fail uses the exported maximum number of tries, defaulting to three attempts when enabled. The retry budget is capped at four extra attempts. The sidebar or CLI can override it for one target.
-* Transient rejection and lost acknowledgement affect the first attempt only. An outage fails all attempts. There is no delay model. A failed attempt can still create an effect when the reply is lost.
+* Transient rejection and lost acknowledgement affect the first attempt only. An outage fails all attempts. Regular service retries have no simulated delay. The journal uses explicit synthetic seconds for reconciliation. A failed attempt can still create an effect when the reply is lost.
 
 ## Which operations count
 
@@ -31,6 +31,19 @@ These categories are heuristics. Common read operation prefixes such as get, sel
 The current IF / Filter condition format supports up to 20 rules with AND or OR. Supported operands are JSON scalar literals and simple paths such as `={{ $json.body.total }}`. Available operators include equality, inequality, numeric comparisons, boolean tests, existence and empty string checks. No type conversion occurs. Unknown tests include all possible outputs unless a known test already decides the group. Counts on mutually exclusive branches should be treated as an upper estimate.
 
 An HTTP Request with enabled header parameters and an `Idempotency-Key` derived from a simple event path can suppress repeats at that step. This requires a nonempty string or finite number in the test input. The model assumes the service accepts the key, retains it for both attempts and sees the same payload. It cannot verify those conditions. Static keys and arbitrary expressions do not qualify. A duplicate means an additional completed effect at the same node for this event. Different nodes are never deduplicated against each other.
+
+## Step journals and replay checks
+
+The journal is a what-if policy for one simulation. It exists in memory for two deliveries. The model never reads a real database, sends a request or infers whether a workflow has a working lock. Use a staging system to test those guarantees.
+
+Each reachable side effect gets its own expected count of one. The key combines the event ID (`eventId`, `body.eventId` or a fixed synthetic ID) and step name. The model hashes a canonical representation of the test input as a stand-in for the intended write. It also compares the canonical text exactly. In `changed`, the selected step uses a replacement object on replay while the original identity and routing stay fixed. A mismatch stops delivery with 409 for review. No raw key, payload or fingerprint appears in reports.
+
+* **Concurrent webhooks** alternates two workers at a controlled scheduling point. With `check` both can read an empty journal. With `atomic` a conditional insert creates a unique `started` row before the second worker can read it. The loser returns 202 and stops. A provider key can still suppress a duplicate payment when other effects repeat.
+* **Duplicate event** with a journal runs the workers sequentially. A completed step is skipped and a fully processed redelivery returns 200. Without a journal the original replay behavior remains available.
+* **Interrupted delivery** cuts the first walk immediately after the chosen action reaches `done`. The next delivery skips completed steps and finishes missing ones. The default checkpoint is the first data write or the first modeled effect. A replay occurs 60 synthetic seconds later.
+* **Unconfirmed action** leaves the chosen row `started`. The first call and any permitted retry share the event-and-step key. An unexpired row waits. At or after timeout a simulated provider lookup can confirm completion, confirm absence or leave the result unknown. Only confirmed absence with remaining budget permits a retry. The row records the new attempt time and spends one retry. The model assumes this retry succeeds. An inconclusive lookup or exhausted budget stops the run with a simulated 503. Counts for an unknown result cannot establish that nothing happened.
+
+For `--fail-on effects` the second response must be 2xx, every expected step must finish exactly once, and the two workers must avoid a conflicting claim. The check is per modeled step. Verify actual row counts, provider records, messages, key lifetimes and the sender’s response contract in staging. A real 202 response assumes the winning worker can durably finish or resume work.
 
 ## Comparison and reports
 

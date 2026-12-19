@@ -1,3 +1,7 @@
+import { isRecovery, defaultTarget, revisedWrite } from "../src/recovery.js";
+import { replayPanel, replayFields } from "./replay.js";
+import { version } from "../package.json";
+import { tourPage, halt, connectTour } from "./tour.js";
 import { prepare, parseJSON, KINDS, MAX_BYTES, isObject } from "../src/workflow.js";
 import { simulate, compare, scenarios, targets, injects, outcomes } from "../src/simulate.js";
 import { serialize } from "../src/report.js";
@@ -15,13 +19,19 @@ const app = $("#app"),
   file = $("#file");
 const demos = [order, keyed, approval].map(prepare);
 const scenarioIcon = {
+  concurrent: "Split",
+  resume: "History",
+  unknown: "Search",
+  changed: "Braces",
   normal: "CircleCheck",
   lost: "CloudOff",
   transient: "Clock",
   outage: "CircleX",
   replay: "Copy",
 };
+let demoRun;
 const nav = {
+  live: ["CirclePlay", "Live demo"],
   simulator: ["Workflow", "Simulator"],
   compare: ["Columns2", "Compare"],
   history: ["History", "History"],
@@ -69,6 +79,10 @@ function defaults(f) {
     target: targets(f)[0]?.index,
     start: f.starts[0].index,
     retries: null,
+    journal: "off",
+    age: 60,
+    timeout: 30,
+    lookup: "found",
     event: demos.includes(f) ? sample : {},
   };
 }
@@ -80,21 +94,35 @@ function load(f) {
   execute(false);
 }
 function execute(animate = true) {
-  result = simulate(flow, draft);
+  try {
+    result = simulate(flow, draft);
+  } catch (err) {
+    error(err);
+    return;
+  }
   options = { ...draft };
   runID = ++sequence;
-  logbook.unshift({ flow, options, result, runID, time: new Date().toLocaleTimeString("en-GB") });
+  logbook.unshift({
+    flow,
+    options,
+    result,
+    runID,
+    time: new Date().toLocaleTimeString("en-GB"),
+  });
   if (logbook.length > 20) logbook.pop();
   tab = "overview";
   render(animate);
-  if (animate) toast("Run #" + runID + " complete · " + result.totals.duplicates + " duplicate effects");
+  if (animate && result.recovery) {
+    $(".results").scrollIntoView({ block: "start" });
+  } else if (animate)
+    toast("Run #" + runID + " complete · " + result.totals.duplicates + " duplicate effects");
 }
 function header() {
-  return `<header><div class="wrap top"><button class="brand" data-action="simulator">${mark}FlowRehearsal</button>
+  return `<header><div class="wrap top"><button class="brand" data-action="live">${mark}FlowRehearsal</button>
     <nav>${Object.entries(nav)
       .map(([k, [glyph, name]]) => button(k, name, glyph, k === page ? "active" : ""))
       .join("")}</nav>
-    <div class="tools">${button("privacy", "Local only", "LockKeyhole", "private")}${button("guide", "Guide", "BookOpen", "guide")}</div>
+    <div class="tools">${button("privacy", "Local only", "LockKeyhole", "private")}${button("guide", "Guide", "BookOpen", "guide")}<a class="github" href="https://github.com/skysheri/FlowRehearsal" target="_blank" rel="noreferrer">${icon("Code", 17)} GitHub</a></div>
   </div></header>`;
 }
 function title() {
@@ -106,7 +134,8 @@ function field(key, label, items, glyph) {
   return `<label class="field">${label}<span class="select">${glyph}<select id="${key}">${items}</select>${icon("ChevronDown", 16)}</span></label>`;
 }
 function controls() {
-  const pool = targets(flow),
+  const effects = targets(flow).filter((n) => n.effect);
+  const pool = isRecovery(draft.mode) ? effects : targets(flow),
     fault = injects(draft.mode),
     t = flow.nodes[draft.target];
   const pending = Object.keys(draft).some((k) => draft[k] !== options[k]);
@@ -117,19 +146,37 @@ function controls() {
       "mode",
       "Test scenario",
       Object.entries(scenarios)
-        .map(([k, [label]]) => option(k, label, draft.mode, injects(k) && !pool.length))
+        .map(([k, [label]]) =>
+          option(
+            k,
+            label,
+            draft.mode,
+            (injects(k) && !targets(flow).length) || (isRecovery(k) && !effects.length),
+          ),
+        )
         .join(""),
       icon(scenarioIcon[draft.mode], 18),
     )}
     <p class="hint">${scenarios[draft.mode][1]}</p>
     ${
-      fault
-        ? field("target", "Target node", nodeNames(pool, draft.target), logo(t, 20)) +
-          `
+      fault || ["resume", "unknown", "changed"].includes(draft.mode)
+        ? field(
+            "target",
+            draft.mode === "resume" ? "Stop after" : "Target node",
+            nodeNames(pool, draft.target),
+            logo(t, 20),
+          )
+        : ""
+    }
+    ${replayFields(draft, field, option)}
+    ${
+      fault || draft.mode === "unknown"
+        ? `
     <div class="between"><div><strong>Retries</strong><small>${draft.retries === null ? "From workflow" : 'Override · <button class="link" data-action="inherit">Use default</button>'}</small></div>
     <div class="counter"><button data-action="less" aria-label="Fewer retries" ${tries === 0 ? "disabled" : ""}>${icon("Minus", 15)}</button><output>${tries}</output><button data-action="more" aria-label="More retries" ${tries === 4 ? "disabled" : ""}>${icon("Plus", 15)}</button></div></div>`
         : ""
     }
+    ${draft.mode === "changed" ? button("write", "Edit replay payload", "Braces", "btn") : ""}
     <button class="event" data-action="event">${icon("Braces", 17)} Test input ${icon("ChevronRight", 15)}</button>
     <button class="primary run" data-action="run">${icon("Play", 17)} Run rehearsal <kbd>${pending ? "Edited" : "Ctrl ↵"}</kbd></button>`;
 }
@@ -140,7 +187,7 @@ function finding(f, fFlow, inspect = true, compact = false) {
   const n = fFlow.nodes[f.index];
   return `<div class="finding ${f.severity}">${icon(f.severity === "info" ? "Info" : "TriangleAlert", 20)}<div><strong>${esc(f.title)}</strong>
     <p>${n ? `<b>${esc(n.name)}</b> · ` : ""}${esc(f.detail)}</p>${compact ? "" : `<p class="tip">${esc(f.tip)}</p>`}</div>
-    ${n && inspect ? `<button data-node="${n.index}">Inspect ${icon("ArrowRight", 15)}</button>` : ""}</div>`;
+    ${n && inspect ? `<button data-node="${n.index}">Inspect </button>` : ""}</div>`;
 }
 const clean =
   '<div class="finding clean">' +
@@ -171,6 +218,7 @@ function results() {
         : `<div class="summary">${
             tab === "overview"
               ? `
+    ${replayPanel(result, flow)}
     <div class="metrics">${metric("Workflow", "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
     ${findings.length ? finding(findings[0], flow, true, true) : clean}
     ${findings.length > 1 ? button("findings", "View all " + findings.length + " findings", "ListChecks", "link all") : ""}`
@@ -178,7 +226,12 @@ function results() {
           }</div>`
     }`;
 }
+const currentFlow = () => flow,
+  currentResult = () => result;
 function inspect(index) {
+  const { model: flow, run: result } =
+    page === "live" ? demoRun : { model: currentFlow(), run: currentResult() };
+  if (page === "live") demoRun.stop();
   const n = flow.nodes[index],
     s = result.stats[index];
   const findings = result.findings.filter((f) => f.index === index);
@@ -196,7 +249,7 @@ function inspect(index) {
           )
         : ""
     }
-    ${targets(flow).includes(n) ? button("targetNode", "Test a fault here", "CloudOff") : ""}`,
+    ${page !== "live" && targets(flow).includes(n) ? button("targetNode", "Test a fault here", "CloudOff") : ""}`,
   );
   if ($('[data-action="targetNode"]'))
     $('[data-action="targetNode"]').onclick = () => {
@@ -230,7 +283,11 @@ function differences() {
         g,
         l,
         before.totals[k] + " → " + after.totals[k],
-        delta[k] === 0 ? "blue" : (k === "protected" ? delta[k] > 0 : delta[k] < 0) ? "teal" : "orange",
+        delta[k] === 0
+          ? "blue"
+          : (k === "protected" ? delta[k] > 0 : delta[k] < 0)
+            ? "teal"
+            : "orange",
       ),
     )
     .join("")}</div>
@@ -264,6 +321,25 @@ function refreshControls() {
 }
 function render(animate = false) {
   releaseMap();
+  halt();
+  if (page === "live") {
+    app.innerHTML = header() + '<main class="wrap livepage">' + tourPage(demos, sample) + "</main>";
+    demoRun = connectTour(demos, sample, {
+      render,
+      trace,
+      modal,
+      compare: (mode) => {
+        flow = demos[0];
+        candidate = demos[1];
+        draft = { ...defaults(flow), mode };
+        page = "compare";
+        execute(false);
+        window.scrollTo(0, 0);
+      },
+    });
+    bindMap(demoRun.model, demoRun.run);
+    return;
+  }
   app.innerHTML =
     header() +
     '<main class="wrap">' +
@@ -274,7 +350,7 @@ function render(animate = false) {
       : page === "compare"
         ? comparePage()
         : historyPage()) +
-    `<footer>${icon("ShieldCheck", 15)} Simulation only. No live requests, payments or messages. <span>FlowRehearsal v0.1.0</span></footer></main>`;
+    `<footer>${icon("ShieldCheck", 15)} Simulation only. No live requests, payments or messages. <span>FlowRehearsal v${version}</span></footer></main>`;
   if (page === "simulator") bindMap(flow, result, animate);
 }
 function chooseFile() {
@@ -318,11 +394,13 @@ function importDialog(kind) {
     importFile(e.dataTransfer.files[0]);
   };
 }
-function editor(event) {
+function editor(event, replay = false) {
+  const title = replay ? "Edit replay payload" : event ? "Edit test input" : "Paste n8n JSON";
+  const input = replay ? (draft.replayPayload ?? revisedWrite(draft.event)) : draft.event;
   modal(
-    event ? "Edit test input" : "Paste n8n JSON",
-    `<p>${event ? "Use a sample JSON object. The model reads simple $json paths in conditions and idempotency headers. Run the rehearsal to apply changes." : "Paste a single workflow export. Up to 4 MiB."}</p>
-  <textarea aria-label="JSON" spellcheck="false">${event ? esc(JSON.stringify(draft.event, null, 2)) : ""}</textarea><p id="validation" role="alert"></p>
+    title,
+    `<p>${replay ? "The first write uses Test input. Edit the second write at this step while keeping the original event ID. A difference stops the replay." : event ? "Use a sample JSON object. The model reads simple $json paths in conditions and idempotency headers. Run the rehearsal to apply changes." : "Paste a single workflow export. Up to 4 MiB."}</p>
+  <textarea aria-label="JSON" spellcheck="false">${event ? esc(JSON.stringify(input, null, 2)) : ""}</textarea><p id="validation" role="alert"></p>
   ${button("apply", event ? "Apply input" : "Import workflow", "Check", "btn primary")}`,
   );
   $("textarea").focus();
@@ -331,7 +409,11 @@ function editor(event) {
       const value = parseJSON($("textarea").value);
       if (event) {
         if (!isObject(value)) throw Error("Enter a JSON object.");
-        draft.event = value;
+        if (replay) draft.replayPayload = value;
+        else {
+          draft.event = value;
+          delete draft.replayPayload;
+        }
         refreshControls();
       } else {
         const f = prepare(value);
@@ -350,7 +432,9 @@ function download(format) {
   const payload = serialize(page === "compare" ? comparison : result, format);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob([payload], { type: format === "json" ? "application/json" : "text/plain" }),
+    new Blob([payload], {
+      type: format === "json" ? "application/json" : "text/plain",
+    }),
   );
   a.download =
     "FlowRehearsal-" +
@@ -362,7 +446,35 @@ function download(format) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   dialog.close();
 }
+function chooseScenario(mode) {
+  draft.mode = mode;
+  delete draft.replayPayload;
+  draft.journal = isRecovery(mode) ? "atomic" : "off";
+  draft.retries = null;
+  draft.target = isRecovery(mode) ? defaultTarget(flow.nodes, mode) : targets(flow)[0]?.index;
+}
 const actions = {
+  race: () => {
+    flow = demos[0];
+    candidate = demos[1];
+    draft = defaults(flow);
+    chooseScenario("concurrent");
+    draft.journal = "check";
+    page = "simulator";
+    execute(false);
+    $(".results").scrollIntoView({ block: "start" });
+  },
+  swapClaim: () => {
+    draft = { ...options, journal: options.journal === "atomic" ? "check" : "atomic" };
+    execute(false);
+    $(".results").scrollIntoView({ block: "start" });
+  },
+  details: () =>
+    modal(
+      "What is being simulated?",
+      `<h3>A lost response</h3><p>A store receives one $84 order. The payment completes, the reply times out and n8n retries once. Without duplicate protection the model counts two charges.</p><h3>Try the key</h3><p>Turn on the idempotency key to send the same order ID on both attempts. The model assumes the payment service recognizes the key and returns the previous result. Check the actual provider’s guarantees before deploying.</p><h3>Change the scenario</h3><p>Try Duplicate event. A payment key can protect the charge while other steps still run twice. Compare both versions to see which actions repeat.</p>`,
+    ),
+
   close: () => dialog.close(),
   examples: () =>
     modal(
@@ -380,6 +492,7 @@ const actions = {
     refreshControls();
   },
   event: () => editor(true),
+  write: () => editor(true, true),
   import: () => importDialog("workflow"),
   candidate: () => importDialog("candidate"),
   pick: chooseFile,
@@ -396,10 +509,23 @@ const actions = {
     render();
     toast("History cleared. Current workflow stays open.");
   },
+  shareDemo: async () => {
+    const url = "https://github.com/skysheri/FlowRehearsal#one-order-two-charges";
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Example link copied. Your workflow stays private.");
+    } catch {
+      modal(
+        "Share the sample order",
+        `<p>Copy the link to the sample order on GitHub.</p><input aria-label="Example link" readonly value="${esc(url)}" />`,
+      );
+      dialog.querySelector("input").select();
+    }
+  },
   privacy: () =>
     modal(
       "Local only",
-      `<p>Simulation happens in your browser tab. Imported workflows are never uploaded. No account, telemetry or persistent browser storage is used.</p><p>Names appear on the map. Use synthetic input and check screenshots before sharing them. Reload to clear the session.</p>`,
+      `<p>Simulation happens in your browser tab. Imported workflows are never uploaded. The simulator uses no analytics or persistent browser storage.</p><p>Names appear on the map. Use synthetic input and check screenshots before sharing them. Reload to clear the session.</p>`,
     ),
   guide: () =>
     modal(
@@ -407,6 +533,7 @@ const actions = {
       `<h3>1. Choose a workflow</h3><p>Start with the included order example or import an n8n JSON export. Select any node on the map to inspect attempts. Drag to pan and use the zoom buttons to fit the graph.</p>
  <h3>2. Test a failure</h3><p>Pick a scenario, edit the test input and run a rehearsal. A lost response can repeat a successful action. A temporary failure happens before the first action. An outage rejects all attempts.</p>
  <h3>3. Check business effects</h3><p>Review the execution log and findings. Compare the order example with the keyed version to see how an idempotency key could prevent a duplicate charge. The provider must support that key.</p>
+ <h3>4. Rehearse a redelivery</h3><p>Choose Concurrent webhooks and try Check then insert. Compare it with Atomic claim in the step journal. Use Interrupted delivery to stop after saving the order. In Unconfirmed action, set the provider response and elapsed time. Changed payload tests a conflicting write under the same event ID.</p>
  <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or emulate item batches. Unresolved branches show possible outcomes together.</p>
  <p>The standalone file includes Inter and Lucide. License notices are embedded in its source.</p>`,
     ),
@@ -431,6 +558,7 @@ document.addEventListener("click", (e) => {
       return render();
     }
     if (Object.hasOwn(nav, action)) {
+      if (page !== action) window.scrollTo(0, 0);
       page = action;
       return render();
     }
@@ -453,11 +581,18 @@ document.addEventListener("click", (e) => {
 });
 app.addEventListener("change", (e) => {
   const { id, value } = e.target;
-  if (!["start", "target", "mode"].includes(id)) return;
-  draft[id] = id === "mode" ? value : Number(value);
+  if (!["start", "target", "mode", "journal", "lookup"].includes(id)) return;
+  if (id === "mode") chooseScenario(value);
+  else draft[id] = ["journal", "lookup"].includes(id) ? value : Number(value);
   if (id === "target") draft.retries = null;
   refreshControls();
   $("#" + id).focus();
+});
+app.addEventListener("input", ({ target }) => {
+  if (["age", "timeout"].includes(target.id)) {
+    draft[target.id] = target.valueAsNumber;
+    $(".run kbd").textContent = "Edited";
+  }
 });
 document.addEventListener("keydown", (e) => {
   if (dialog.open) return;
@@ -468,3 +603,7 @@ dialog.addEventListener("click", (e) => {
   if (e.target === dialog) dialog.close();
 });
 load(demos[0]);
+if (document.body.dataset.view === "live") {
+  page = "live";
+  render();
+}

@@ -19,7 +19,8 @@ export function bindMap(flow, run, animate = false) {
   observer?.disconnect();
   const canvas = document.querySelector("#canvas"),
     plane = document.querySelector("#plane");
-  let zoom = 1,
+  let manualZoom = false,
+    zoom = 1,
     dx = 0,
     dy = 0,
     fullWidth,
@@ -101,7 +102,7 @@ export function bindMap(flow, run, animate = false) {
     plane.innerHTML = `<svg class="paths" width="1" height="1" style="overflow:visible" aria-hidden="true"><defs>${["end", "dim"].map((id, i) => `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path fill="${i ? "#b5bdcc" : "#6c77e9"}" d="M0 0 8 4 0 8Z"/></marker>`).join("")}</defs>${paths}</svg>${nodes}`;
     plane.classList.toggle("running", animate);
     animate = false;
-    if (w < fullWidth || h < fullHeight) fit();
+    if (!manualZoom || w < fullWidth || h < fullHeight) fit();
     else paint();
   }
   draw();
@@ -109,6 +110,7 @@ export function bindMap(flow, run, animate = false) {
   observer.observe(canvas);
   const map = canvas.closest(".map");
   const scale = (ratio) => {
+    manualZoom = true;
     const next = Math.min(2.5, Math.max(0.08, zoom * ratio));
     dx *= next / zoom;
     dy *= next / zoom;
@@ -127,11 +129,13 @@ export function bindMap(flow, run, animate = false) {
         scale(1 / 1.2);
         break;
       case "resetZoom":
+        manualZoom = true;
         dx = dy = 0;
         zoom = 1;
         paint();
         break;
       case "fit":
+        manualZoom = false;
         fit();
     }
   };

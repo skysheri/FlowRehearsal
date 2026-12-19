@@ -1,5 +1,7 @@
 import {
   Activity,
+  CreditCard,
+  Pause,
   ArrowLeftRight,
   ArrowRight,
   BookOpen,
@@ -8,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  CirclePlay,
   CircleHelp,
   CircleX,
   Clock,
@@ -55,6 +58,8 @@ import {
 
 const shapes = {
   Activity,
+  CreditCard,
+  Pause,
   ArrowLeftRight,
   ArrowRight,
   BookOpen,
@@ -63,6 +68,7 @@ const shapes = {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  CirclePlay,
   CircleHelp,
   CircleX,
   Clock,

@@ -5,7 +5,18 @@ import { KINDS } from "./workflow.js";
 // original names, identifiers, connection URLs, parameters and credentials.
 export function report(run) {
   const { mode, start, target, retries, totals, stats, log, findings, traversed } = run;
-  return { mode, start, target, retries, totals, stats, log, findings, traversed };
+  return {
+    mode,
+    start,
+    target,
+    retries,
+    totals,
+    stats,
+    log,
+    findings,
+    traversed,
+    ...(run.recovery ? { recovery: run.recovery } : {}),
+  };
 }
 export function serialize(result, format = "text") {
   const data = result.before
@@ -37,10 +48,47 @@ export function serialize(result, format = "text") {
         (run.start + 1) +
         (run.target === null
           ? ""
-          : " · Target #" + (run.target + 1) + " · Retries " + (run.retries ?? "from workflow")),
+          : " · Target #" +
+            (run.target + 1) +
+            (run.recovery && run.retries === null
+              ? ""
+              : " · Retries " + (run.retries ?? "from workflow"))),
       "",
     );
     for (const [k, v] of Object.entries(run.totals)) lines.push("- " + k + " = " + v);
+    if (run.recovery) {
+      const { journal, checks, responses, passed, lookup, age, timeout } = run.recovery;
+      lines.push(
+        "",
+        heading + "Replay checks · " + (passed ? "PASS" : "REVIEW"),
+        "Journal · " + journal,
+      );
+      if (lookup)
+        lines.push(
+          "Provider lookup · " + lookup + " · elapsed " + age + "s · timeout " + timeout + "s",
+        );
+      for (const row of checks)
+        lines.push(
+          "- #" +
+            (row.index + 1) +
+            " " +
+            KINDS[row.kind] +
+            " · " +
+            row.count +
+            " / " +
+            row.expected +
+            " · " +
+            row.state +
+            " · " +
+            (row.pass ? "PASS" : "REVIEW") +
+            (row.remaining === null ? "" : " · " + row.remaining + " retries left") +
+            (row.attemptedAt === null ? "" : " · attempted at " + row.attemptedAt + "s"),
+        );
+      for (const r of responses)
+        lines.push(
+          "- Delivery " + r.delivery + " · " + (r.status ?? "No response") + " · " + r.message,
+        );
+    }
     lines.push("", heading + "Findings", "");
     if (!run.findings.length) lines.push("No risks detected within the model.");
     for (const f of run.findings)
