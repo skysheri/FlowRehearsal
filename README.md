@@ -27,6 +27,21 @@ Select **Try atomic claim**. One worker now reserves the event and step in a sin
 
 Try **Interrupted delivery** next. Leave **Stop after** set to **Save order** and run the rehearsal. Delivery two skips the payment and insert, then sends the missing receipt and notification.
 
+## Why did 50 receipts turn into 99?
+
+Open **Batch receipts** from the workflow menu in the offline simulator. The sample service rejects item #33 with a 503 before sending it. The other 49 receipts go through. Retrying the whole batch succeeds, but the grid now shows **×2** for every receipt except #33.
+
+| Strategy | Item attempts | Receipts | Duplicates | Missing |
+| --- | ---: | ---: | ---: | ---: |
+| No retry | 50 | 49 | 0 | 1 |
+| Whole batch | 100 | 99 | 49 | 0 |
+| Rejected item only | 51 | 50 | 0 | 0 |
+| Whole batch with honored per-item keys | 100 | 50 | 0 | 0 |
+
+Open **Compare** to check the keyed candidate. Back in **Simulator**, select **Retry rejected item only**. In the **Execution log**, item #33 is the only one with a second attempt. Only retry known rejections this way. A lost response can mean the first action already took effect.
+
+The scenario isolates a single action with synthetic items. Retry scope is a choice for the rehearsal. Verify how your node and provider handle partial failures before relying on either strategy.
+
 ## Run the offline simulator
 
 1. Download **FlowRehearsal-offline.html** from [Releases](https://github.com/skysheri/FlowRehearsal/releases) and open it in a recent desktop browser. The app includes the fonts, icons, examples and simulation engine. No server, sign-in or installation is required.
@@ -45,6 +60,7 @@ You can also select the workflow title and choose **Order approval**. Set `body.
 | Interrupted delivery | Stop after a completed step and resume unfinished work. |
 | Unconfirmed action | Pause before recording completion. Test an expired claim and a provider lookup. |
 | Changed payload | Change the intended write under the same event and step. Block a conflict. |
+| Partial batch failure | Reject one item at one action. Count missing and repeated effects for each item. |
 | Normal run | Deliver one event with successful service responses. |
 | Duplicate event | Deliver the same event twice. Count repeated effects at each step. |
 | Lost response | Complete the first action, lose its response, then honor the retry budget. |
@@ -81,12 +97,22 @@ node bin/flowrehearsal.js examples/order.json --scenario resume --target "Save o
 node bin/flowrehearsal.js examples/order.json --scenario unknown --lookup absent --age 60 --timeout 30 --retries 1
 ```
 
+Check every item in a batch. The first command exits with code 2 for duplicates. The second exits with code 0. Use `--retries 0` to see the missing receipt fail the same check.
+
+```sh
+node bin/flowrehearsal.js examples/batch.json --scenario batch --fail-on effects
+node bin/flowrehearsal.js examples/batch.json --scenario batch --retry-scope failed --fail-on effects
+node bin/flowrehearsal.js examples/batch.json --scenario batch --compare examples/batch-keyed.json --format json
+```
+
 | Option | Meaning |
 | --- | --- |
 | `--start NAME` | Select a trigger by exact name. Defaults to the first enabled trigger. |
-| `--target NAME` | Select the service affected by the fault. Defaults to the first modeled service. |
+| `--target NAME` | Select the service affected by the fault. Defaults to the first modeled service for faults or the first reachable action for a batch. |
 | `--retries 0..4` | Override extra attempts at the target. Otherwise each workflow supplies its own setting. |
-| `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown` or `changed` |
+| `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown`, `changed` or `batch` |
+| `--items` and `--fail-item` | Batch size (2–200, default 50) and one-based rejected item (default 33 or the last if smaller). |
+| `--retry-scope` | In a batch, retry `all` items (default) or only the `failed` item. |
 | `--journal` | `atomic` (single conditional claim) or `check` (separate read and write). New replay scenarios default to atomic. Plain `replay` keeps the original unguarded behavior unless a journal is selected. |
 | `--lookup` | Simulate `found`, `absent` or `unknown` for an unconfirmed action. |
 | `--age` and `--timeout` | Whole seconds since the first attempt and before reconciliation, respectively. Defaults are 60 and 30. |
@@ -94,7 +120,7 @@ node bin/flowrehearsal.js examples/order.json --scenario unknown --lookup absent
 | `--event FILE` | JSON object for conditions and keys. Defaults to an empty object. |
 | `--compare FILE` | Evaluate a candidate against the first file. |
 | `--format` | `text`, `markdown` or `json` |
-| `--fail-on` | `duplicate`, `warning` (warning or high), `regression` (comparison only), or `effects` (journal checks) |
+| `--fail-on` | `duplicate`, `warning` (warning or high), `regression` (comparison only), or `effects` (journal or per-item batch checks) |
 
 Exit code **0** means the run completed and any requested policy passed. **1** means invalid input. **2** means the policy failed. With two files, the duplicate, warning and effects policies apply to the candidate.
 

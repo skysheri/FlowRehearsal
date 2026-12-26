@@ -20,6 +20,21 @@
 
 Команда `node bin/flowrehearsal.js examples/order.json --scenario concurrent --journal check --fail-on effects` возвращает код 2 при лишних действиях. Замените `check` на `atomic` и сравните результат. Все ответы провайдера и коды HTTP смоделированы. Программа не подключается к вашей базе и не изменяет настройки n8n.
 
+## Как найти 49 дублей после успешного повтора
+
+1. В [автономном приложении](https://github.com/skysheri/FlowRehearsal/releases/latest/download/FlowRehearsal-offline.html) нажмите на название процесса и выберите **Batch receipts**. В примере сервис отклонил запрос № 33 с кодом 503 до отправки квитанции. Остальные 49 отправок прошли.
+2. При **Whole batch** повторяются все 50 запросов. Узел завершается успешно. На 100 попыток приходится 99 отправок. В **Effects per item** у № 33 стоит **×1**, у остальных **×2**.
+3. Откройте **Compare**. Вторая версия передаёт отдельный ключ для каждой квитанции. Если сервис учитывает эти ключи, он подавит 49 повторов.
+4. Вернитесь в **Simulator** и нажмите **Retry rejected item only**. Получится 51 попытка и ровно 50 отправок. В **Execution log** вторая попытка есть только у № 33.
+5. Установите **Retry limit** в 0 и нажмите **Run rehearsal**. Дублей нет, но одной квитанции не хватает. В командной строке это тоже считается ошибкой проверки.
+
+```sh
+node bin/flowrehearsal.js examples/batch.json --scenario batch --items 50 --fail-item 33 --retries 0 --fail-on effects
+node bin/flowrehearsal.js examples/batch.json --scenario batch --retry-scope failed --fail-on effects
+```
+
+Первая команда вернёт код 2, вторая — 0. В своём процессе выберите **Partial batch failure** и доступный узел. Проверяется только выбранное действие на 2–200 вымышленных элементах. Размер партии и способ повтора задаёт пользователь. Поведение конкретного узла n8n и сервиса нужно сверить отдельно. Один лишь ответ 503 в реальной системе не гарантирует, что действие не произошло.
+
 ## Как запустить офлайн
 
 1. Скачайте [FlowRehearsal-offline.html](https://github.com/skysheri/FlowRehearsal/releases/latest/download/FlowRehearsal-offline.html). Откройте файл в браузере. Установка и регистрация не нужны.

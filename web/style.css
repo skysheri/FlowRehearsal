@@ -2291,3 +2291,31 @@ body {
   .recovery-title button { margin-left:0; }
   .receipts { gap:5px; }
 }
+
+/* Synthetic item numbers stay readable without relying on color. */
+@media (min-width: 901px) {
+  .times + .field { margin-top: 12px; }
+}
+.batch p { overflow-wrap: anywhere; }
+.batch summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.batch ol {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 5px;
+  max-height: 250px;
+  overflow: auto;
+}
+.batch li {
+  border-radius: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 8px;
+  display: flex;
+  justify-content: space-between;
+}
+.batch .effect-0 { color: #98324b; background: #ffe4ed; }
+.batch .effect-1 { color: #066448; background: #ddf7ee; }
+.batch .effect-2 { color: #8c410a; background: #fff0dc; }

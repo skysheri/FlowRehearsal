@@ -32,6 +32,21 @@ The current IF / Filter condition format supports up to 20 rules with AND or OR.
 
 An HTTP Request with enabled header parameters and an `Idempotency-Key` derived from a simple event path can suppress repeats at that step. This requires a nonempty string or finite number in the test input. The model assumes the service accepts the key, retains it for both attempts and sees the same payload. It cannot verify those conditions. Static keys and arbitrary expressions do not qualify. A duplicate means an additional completed effect at the same node for this event. Different nodes are never deduplicated against each other.
 
+## Partial batch failure
+
+This scenario isolates a single enabled effect. An ordinary walk with the test input establishes reachability. Unresolved upstream branches on the route must be resolved first. Only the chosen action contributes to the map, totals and log. No downstream deliveries, transformation, per-item branching or error routes are inferred.
+
+The simulator supplies 2–200 numbered synthetic items directly at the action. The example exports describe the action and its retry configuration. They do not generate a real batch in n8n. Exactly one request is rejected before its effect. All others complete, including later items. This models one possible partial failure. A real 503 alone does not establish that no write occurred.
+
+With a positive retry budget, the next pass succeeds. The scope is a hypothetical choice between retrying every item and retrying the confirmed rejection alone. The latter requires a way to identify failed items reliably. Neither the scope nor the batch size is inferred from an n8n version. With zero retries the rejected item stays missing.
+
+For this scenario only, an enabled HTTP Request header `Idempotency-Key` with the simple path `={{ $json.itemId }}` represents a unique synthetic value per item, stable on retry. Suppression assumes the provider honors each value. Other paths receive no such protection. Routing uses the original test event.
+
+- `totals.attempts` counts individual item calls. `totals.retries` counts extra passes. `batch.retried` counts items on that pass.
+- `totals.failures` counts the final failed action. A successful retry can still leave duplicates.
+- `log[].item` and `batch.failItem` start at 1. `batch.counts[0]` is the number of effects for item 1.
+- `--fail-on effects` requires exactly one effect per item. On comparison it checks the candidate. A missing item fails even when no duplicates exist.
+
 ## Step journals and replay checks
 
 The journal is a what-if policy for one simulation. It exists in memory for two deliveries. The model never reads a real database, sends a request or infers whether a workflow has a working lock. Use a staging system to test those guarantees.
@@ -43,7 +58,7 @@ Each reachable side effect gets its own expected count of one. The key combines 
 * **Interrupted delivery** cuts the first walk immediately after the chosen action reaches `done`. The next delivery skips completed steps and finishes missing ones. The default checkpoint is the first data write or the first modeled effect. A replay occurs 60 synthetic seconds later.
 * **Unconfirmed action** leaves the chosen row `started`. The first call and any permitted retry share the event-and-step key. An unexpired row waits. At or after timeout a simulated provider lookup can confirm completion, confirm absence or leave the result unknown. Only confirmed absence with remaining budget permits a retry. The row records the new attempt time and spends one retry. The model assumes this retry succeeds. An inconclusive lookup or exhausted budget stops the run with a simulated 503. Counts for an unknown result cannot establish that nothing happened.
 
-For `--fail-on effects` the second response must be 2xx, every expected step must finish exactly once, and the two workers must avoid a conflicting claim. The check is per modeled step. Verify actual row counts, provider records, messages, key lifetimes and the sender’s response contract in staging. A real 202 response assumes the winning worker can durably finish or resume work.
+For journal scenarios with `--fail-on effects` the second response must be 2xx, every expected step must finish exactly once, and the two workers must avoid a conflicting claim. The check is per modeled step. Verify actual row counts, provider records, messages, key lifetimes and the sender’s response contract in staging. A real 202 response assumes the winning worker can durably finish or resume work.
 
 ## Comparison and reports
 

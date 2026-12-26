@@ -1,8 +1,13 @@
+import { simulateBatch } from "./batch.js";
 import { recover, isRecovery, recoveryModes, recoveryLabels } from "./recovery.js";
 import { evaluateCondition, isObject, matchNode, resolve } from "./workflow.js";
 
 export const scenarios = {
   ...recoveryModes,
+  batch: [
+    "Partial batch failure",
+    "Test one action. One item gets a 503 before its effect. All others complete.",
+  ],
   normal: ["Normal run", "Deliver the event once. Every service responds."],
   replay: ["Duplicate event", "Deliver the same event twice, including its original identifiers."],
   lost: ["Lost response", "The service completes the first action, but the reply never arrives."],
@@ -72,6 +77,10 @@ export function simulate(flow, options = {}) {
     failures: 0,
     retries: 0,
   }));
+  if (mode === "batch") {
+    const route = simulate(flow, { mode: "normal", start, event });
+    return simulateBatch(flow, options, route, stats);
+  }
   const log = [],
     findings = [],
     traversed = new Set();

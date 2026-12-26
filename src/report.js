@@ -15,6 +15,7 @@ export function report(run) {
     log,
     findings,
     traversed,
+    ...(run.batch ? { batch: run.batch } : {}),
     ...(run.recovery ? { recovery: run.recovery } : {}),
   };
 }
@@ -56,6 +57,31 @@ export function serialize(result, format = "text") {
       "",
     );
     for (const [k, v] of Object.entries(run.totals)) lines.push("- " + k + " = " + v);
+    if (run.batch) {
+      const b = run.batch;
+      lines.push(
+        "",
+        heading + "Batch checks · " + (b.passed ? "PASS" : "REVIEW"),
+        "First pass · " +
+          b.firstSucceeded +
+          " / " +
+          b.items +
+          " completed · item " +
+          b.failItem +
+          " rejected (503)",
+        "Retry scope · " + b.retryScope + " · " + b.retried + " items retried",
+        "Final action · " + (run.totals.failures ? "failed" : "succeeded"),
+        "Effects · " +
+          run.totals.effects +
+          " / " +
+          b.items +
+          " · " +
+          run.totals.duplicates +
+          " duplicates · " +
+          b.missing +
+          " missing",
+      );
+    }
     if (run.recovery) {
       const { journal, checks, responses, passed, lookup, age, timeout } = run.recovery;
       lines.push(
@@ -108,6 +134,7 @@ export function serialize(result, format = "text") {
       lines.push(
         "- Event " +
           l.delivery +
+          (l.item ? " / item " + l.item : "") +
           " / #" +
           (l.index + 1) +
           " " +

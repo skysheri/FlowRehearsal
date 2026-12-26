@@ -10,8 +10,11 @@ const help = `FlowRehearsal · offline n8n workflow simulation
 
   node bin/flowrehearsal.js workflow.json [options]
 
-  --scenario normal|replay|lost|transient|outage|concurrent|resume|unknown|changed  (default normal)
+  --scenario normal|replay|lost|transient|outage|concurrent|resume|unknown|changed|batch  (default normal)
   --target NAME     Fault target or replay checkpoint (resume defaults to first write)
+  --items 2..200    Synthetic items for batch (default 50)
+  --fail-item N     One-based item rejected on the first pass (default 33 or last)
+  --retry-scope all|failed   Retry the whole batch or only the rejected item (default all)
   --journal atomic|check   Claim strategy for replay checks (default atomic)
   --lookup found|absent|unknown   Provider result in unknown (default found)
   --age SECONDS      Time since the unconfirmed attempt (default 60)
@@ -58,6 +61,9 @@ function main() {
     "age",
     "timeout",
     "replay-payload",
+    "items",
+    "fail-item",
+    "retry-scope",
   ];
   let parsed;
   try {
@@ -83,8 +89,16 @@ function main() {
   const recovery = isRecovery(v.scenario) || (v.scenario === "replay" && v.journal !== undefined);
   if (v.journal !== undefined && (!recovery || !["check", "atomic"].includes(v.journal)))
     throw Error("Choose check or atomic with a replay scenario.");
-  if (policy === "effects" && !recovery)
-    throw Error("Effect checks require a replay scenario with a journal.");
+  const batch = v.scenario === "batch";
+  if (!batch && [v.items, v["fail-item"], v["retry-scope"]].some((x) => x !== undefined))
+    throw Error("Batch options require the batch scenario.");
+  if (policy === "effects" && !recovery && !batch)
+    throw Error("Effect checks require a replay scenario with a journal or a batch.");
+  function itemNumber(value) {
+    if (value === undefined) return undefined;
+    if (!/^\d+$/.test(value)) throw Error("Use whole numbers for batch items.");
+    return Number(value);
+  }
   if (v["replay-payload"] !== undefined && v.scenario !== "changed")
     throw Error("A second write requires the changed scenario.");
   if (v.scenario !== "unknown" && [v.lookup, v.age, v.timeout].some((x) => x !== undefined))
@@ -101,6 +115,9 @@ function main() {
   const flow = prepare(read(positionals[0]));
   const options = {
     mode: v.scenario,
+    items: itemNumber(v.items),
+    failItem: itemNumber(v["fail-item"]),
+    retryScope: v["retry-scope"],
     journal: v.journal,
     lookup: v.lookup,
     age: seconds(v.age),
@@ -117,7 +134,7 @@ function main() {
   process.stdout.write(serialize(result, v.format));
   const checked = result.after ?? result;
   if (
-    (policy === "effects" && !checked.recovery.passed) ||
+    (policy === "effects" && !(checked.batch ?? checked.recovery).passed) ||
     (policy === "duplicate" && checked.totals.duplicates) ||
     (policy === "warning" && checked.findings.some((f) => f.severity !== "info")) ||
     (policy === "regression" && (result.delta.duplicates > 0 || result.delta.failures > 0))

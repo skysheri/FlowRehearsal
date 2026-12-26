@@ -1,6 +1,6 @@
 {
   "name": "flowrehearsal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Rehearse n8n workflows offline and compare the effects of retries, duplicate events and failures.",
   "license": "MIT",

@@ -127,3 +127,44 @@ test("invalid journal switches do not fall back to a normal run", () => {
     assert.equal(cli(file, ...args).status, 1);
   }
 });
+
+test("batch policy catches missing and duplicate effects and evaluates the candidate", () => {
+  const args = ["examples/batch.json", "--scenario", "batch", "--fail-on", "effects"];
+  const repeated = cli(...args);
+  assert.equal(repeated.status, 2);
+  assert.match(repeated.stdout, /Batch checks · REVIEW/);
+  assert.equal(cli(...args, "--retries", "0").status, 2);
+  assert.equal(cli(...args, "--retry-scope", "failed").status, 0);
+  const fixed = cli(
+    ...args,
+    "--compare",
+    "examples/batch-keyed.json",
+    "--items",
+    "7",
+    "--fail-item",
+    "1",
+    "--format",
+    "json",
+  );
+  assert.equal(fixed.status, 0);
+  const output = JSON.parse(fixed.stdout);
+  assert.equal(output.before.batch.failItem, 1);
+  assert.equal(output.after.batch.passed, true);
+  assert.equal(output.delta.duplicates, -6);
+});
+
+test("batch flags reject misplaced, invalid or incompatible inputs", () => {
+  for (const flags of [
+    ["--items", "10"],
+    ["--fail-item", "1"],
+    ["--retry-scope", "all"],
+    ["--scenario", "batch", "--items", "2.1"],
+    ["--scenario", "batch", "--items", "4", "--fail-item", "5"],
+    ["--scenario", "batch", "--retry-scope", "private-scope"],
+    ["--scenario", "batch", "--journal", "atomic"],
+  ]) {
+    const res = cli(file, ...flags);
+    assert.equal(res.status, 1);
+    assert.doesNotMatch(res.stderr, /private/);
+  }
+});

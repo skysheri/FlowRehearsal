@@ -1,14 +1,14 @@
 import { icon, logo, service, escape as esc } from "./icons.js";
 
-export function mapPanel(flow) {
+export function mapPanel(flow, isolated = false) {
   return `<section class="card map" aria-label="Workflow map">
     <div class="mapheader"><h2>${icon("Workflow", 18)} Workflow map</h2>
-      <div class="legend"><span>Completed</span><span>At risk</span><span>Skipped</span></div>
+      <div class="legend"><span>Completed</span><span>At risk</span><span>${isolated ? "Outside test" : "Skipped"}</span></div>
       <button class="square fit" data-action="expand" title="Toggle full screen" aria-label="Toggle full screen">${icon("Maximize", 16)}</button>
     </div>
     <div id="canvas" tabindex="0" aria-label="Drag to pan. Use the arrow keys to move around the map."><div id="plane"></div></div>
     <div class="zoom"><button data-action="minus" aria-label="Zoom out">${icon("Minus", 16)}</button><button data-action="resetZoom" title="Reset zoom" id="percent"></button><button data-action="plus" aria-label="Zoom in">${icon("Plus", 16)}</button><button data-action="fit" title="Fit workflow" aria-label="Fit workflow">${icon("Scan", 16)}</button></div>
-    <span class="counts">${flow.nodes.length} nodes <b>·</b> ${flow.edges.length} connections</span></section>`;
+    <span class="counts">${flow.nodes.length} nodes <b>·</b> ${flow.edges.length} ${flow.edges.length === 1 ? "connection" : "connections"}</span></section>`;
 }
 let observer;
 export function releaseMap() {
@@ -92,7 +92,7 @@ export function bindMap(flow, run, animate = false) {
               run.findings.some((f) => f.index === n.index && f.severity === "warning")
             ? "risk"
             : "ok";
-        return `<button data-node="${n.index}" aria-label="${esc(n.name)} · ${status}" title="${esc(n.name)}" class="step ${status}" style="left:${x}px;top:${y}px;--delay:${Math.min(n.rank * 95, 670)}ms">
+        return `<button data-node="${n.index}" aria-label="${esc(n.name)} · ${run.batch && !s.visits ? "outside test" : status}" title="${esc(n.name)}" class="step ${status}" style="left:${x}px;top:${y}px;--delay:${Math.min(n.rank * 95, 670)}ms">
       ${s.retries ? `<span class="retry">${icon("RefreshCw", 12)} ${s.retries} ${s.retries === 1 ? "retry" : "retries"}</span>` : ""}
       <span class="tile">${logo(n, 39)}${n.incoming.length ? '<i class="input"></i>' : ""}${n.outgoing.length ? '<i class="output"></i>' : ""}
       <b class="state">${status === "risk" ? "!" : icon(status === "skipped" ? "Minus" : "Check", 13)}</b></span>

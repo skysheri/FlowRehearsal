@@ -245,3 +245,58 @@ test("the changed payload editor handles a matching synthetic write and hides va
   assert.doesNotMatch(body, /private-second-write|DEMO-1042/);
   assert.equal(JSON.parse(body).recovery.passed, false);
 });
+
+test("batch example reveals duplicate receipts, then retries just the rejection", async () => {
+  await click("live");
+  await click("batchExample");
+  assert.match(await text(".batch"), /Action succeeded/);
+  assert.match(await text(".batch"), /49 duplicates · 0 missing/);
+  assert.match(await text(".receipts"), /99 \/ 50/);
+  assert.equal(await page.locator(".batch .effect-2").count(), 49);
+  assert.match(await text(".batch .effect-1"), /#33/);
+  await click("log");
+  assert.equal(await page.locator(".results tbody tr").count(), 100);
+  assert.match(await text(".results tbody tr:nth-child(33)"), /Item 33.*Service failure/s);
+  await click("compare");
+  assert.match(await text(".compare-metrics"), /99 → 50/);
+  assert.match(await text(".compare-metrics"), /49 → 0/);
+  await click("simulator");
+  await click("overview");
+  await click("swapScope");
+  assert.match(await text(".batch"), /One effect per item/);
+  assert.equal(await page.locator(".batch .effect-1").count(), 50);
+  assert.equal(await page.inputValue("#retryScope"), "failed");
+  await click("history");
+  await page.click('[data-restore="2"]');
+  assert.equal(await page.inputValue("#retryScope"), "all");
+  assert.match(await text(".batch"), /49 duplicates/);
+});
+
+test("batch settings work offline at small widths and report invalid item numbers", async () => {
+  await click("examples");
+  await page.click('[data-demo="3"]');
+  for (const width of [320, 390, 720, 900, 1024]) {
+    await page.setViewportSize({ width, height: 830 });
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "batch " + width,
+    );
+  }
+  await page.fill("#items", "4");
+  await click("run");
+  assert.match(await text("dialog"), /rejected item/);
+  await click("close");
+  await page.fill("#failItem", "2");
+  await choose("retryScope", "failed");
+  assert.equal(await text("output"), "2");
+  await click("less");
+  await click("less");
+  assert.equal(await text("output"), "0");
+  await click("run");
+  assert.match(await text(".batch"), /0 duplicates · 1 missing/);
+  assert.match(await text(".batch .effect-0"), /#2/);
+  await click("swapScope");
+  assert.match(await text(".batch"), /4 \/ 4/);
+  await click("swapScope");
+  assert.match(await text(".batch"), /3 duplicates/);
+});

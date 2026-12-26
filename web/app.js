@@ -1,4 +1,7 @@
 import { isRecovery, defaultTarget, revisedWrite } from "../src/recovery.js";
+import { batchFields, batchPanel } from "./batch.js";
+import batch from "../examples/batch.json";
+import batchKeyed from "../examples/batch-keyed.json";
 import { replayPanel, replayFields } from "./replay.js";
 import { version } from "../package.json";
 import { tourPage, halt, connectTour } from "./tour.js";
@@ -17,8 +20,13 @@ const $ = (q) => document.querySelector(q);
 const app = $("#app"),
   dialog = $("#dialog"),
   file = $("#file");
-const demos = [order, keyed, approval].map(prepare);
+const demos = [order, keyed, approval, batch].map(prepare);
+const candidates = new Map([
+  [demos[0], demos[1]],
+  [demos[3], prepare(batchKeyed)],
+]);
 const scenarioIcon = {
+  batch: "Layers",
   concurrent: "Split",
   resume: "History",
   unknown: "Search",
@@ -75,7 +83,10 @@ function error(err) {
 }
 function defaults(f) {
   return {
-    mode: demos.slice(0, 2).includes(f) ? "lost" : "normal",
+    mode: f === demos[3] ? "batch" : demos.slice(0, 2).includes(f) ? "lost" : "normal",
+    items: 50,
+    failItem: 33,
+    retryScope: "all",
     target: targets(f)[0]?.index,
     start: f.starts[0].index,
     retries: null,
@@ -88,7 +99,7 @@ function defaults(f) {
 }
 function load(f) {
   flow = f;
-  candidate = flow === demos[0] ? demos[1] : null;
+  candidate = candidates.get(flow) ?? null;
   draft = defaults(f);
   page = "simulator";
   execute(false);
@@ -112,7 +123,7 @@ function execute(animate = true) {
   if (logbook.length > 20) logbook.pop();
   tab = "overview";
   render(animate);
-  if (animate && result.recovery) {
+  if (animate && (result.recovery || result.batch)) {
     $(".results").scrollIntoView({ block: "start" });
   } else if (animate)
     toast("Run #" + runID + " complete · " + result.totals.duplicates + " duplicate effects");
@@ -135,8 +146,8 @@ function field(key, label, items, glyph) {
 }
 function controls() {
   const effects = targets(flow).filter((n) => n.effect);
-  const pool = isRecovery(draft.mode) ? effects : targets(flow),
-    fault = injects(draft.mode),
+  const pool = isRecovery(draft.mode) || draft.mode === "batch" ? effects : targets(flow),
+    fault = injects(draft.mode) || draft.mode === "batch",
     t = flow.nodes[draft.target];
   const pending = Object.keys(draft).some((k) => draft[k] !== options[k]);
   const tries = draft.retries ?? t?.retries ?? 0;
@@ -151,7 +162,8 @@ function controls() {
             k,
             label,
             draft.mode,
-            (injects(k) && !targets(flow).length) || (isRecovery(k) && !effects.length),
+            (injects(k) && !targets(flow).length) ||
+              ((isRecovery(k) || k === "batch") && !effects.length),
           ),
         )
         .join(""),
@@ -169,10 +181,11 @@ function controls() {
         : ""
     }
     ${replayFields(draft, field, option)}
+    ${batchFields(draft, field, option)}
     ${
       fault || draft.mode === "unknown"
         ? `
-    <div class="between"><div><strong>Retries</strong><small>${draft.retries === null ? "From workflow" : 'Override · <button class="link" data-action="inherit">Use default</button>'}</small></div>
+    <div class="between"><div><strong>${draft.mode === "batch" ? "Retry limit" : "Retries"}</strong><small>${draft.retries === null ? "From workflow" : 'Override · <button class="link" data-action="inherit">Use default</button>'}</small></div>
     <div class="counter"><button data-action="less" aria-label="Fewer retries" ${tries === 0 ? "disabled" : ""}>${icon("Minus", 15)}</button><output>${tries}</output><button data-action="more" aria-label="More retries" ${tries === 4 ? "disabled" : ""}>${icon("Plus", 15)}</button></div></div>`
         : ""
     }
@@ -197,7 +210,7 @@ function trace(rows, source) {
   return `<div class="table-wrap"><table><thead><tr><th>Event</th><th>Node</th><th>Attempt</th><th>Outcome</th><th>Effect</th></tr></thead><tbody>${rows
     .map((l) => {
       const n = source.nodes[l.index];
-      return `<tr><td>#${l.delivery}</td><td><button class="node-link" data-node="${l.index}">${logo(n, 18)}${esc(n.name)}</button></td><td>${l.attempt || "—"}</td><td>${outcomes[l.outcome]}</td><td>${l.duplicate ? '<b class="alert">Duplicate</b>' : l.effect ? KINDS[n.kind] : "—"}</td></tr>`;
+      return `<tr><td>#${l.delivery}${l.item ? " · Item " + l.item : ""}</td><td><button class="node-link" data-node="${l.index}">${logo(n, 18)}${esc(n.name)}</button></td><td>${l.attempt || "—"}</td><td>${outcomes[l.outcome]}</td><td>${l.duplicate ? '<b class="alert">Duplicate</b>' : l.effect ? KINDS[n.kind] : "—"}</td></tr>`;
     })
     .join("")}</tbody></table></div>`;
 }
@@ -219,7 +232,8 @@ function results() {
             tab === "overview"
               ? `
     ${replayPanel(result, flow)}
-    <div class="metrics">${metric("Workflow", "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
+    ${batchPanel(result, flow)}
+    <div class="metrics">${metric("Workflow", result.batch ? "Nodes tested" : "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
     ${findings.length ? finding(findings[0], flow, true, true) : clean}
     ${findings.length > 1 ? button("findings", "View all " + findings.length + " findings", "ListChecks", "link all") : ""}`
               : findings.map((f) => finding(f, flow)).join("") || clean
@@ -238,7 +252,7 @@ function inspect(index) {
   modal(
     logo(n, 25) + esc(n.name),
     `
-    <p>Node #${index + 1} · ${service(n)} · ${KINDS[n.kind]} · ${n.disabled ? "Disabled" : s.visits ? "Reached" : "Not reached"}</p>
+    <p>Node #${index + 1} · ${service(n)} · ${KINDS[n.kind]} · ${n.disabled ? "Disabled" : s.visits ? "Reached" : result.batch ? "Outside test" : "Not reached"}</p>
     <p>${s.attempts} attempts · ${s.effects} effects · ${s.duplicates} duplicates · ${s.protected} suppressed</p>
     ${findings.map((f) => finding(f, flow, false)).join("")}
     ${
@@ -255,7 +269,7 @@ function inspect(index) {
     $('[data-action="targetNode"]').onclick = () => {
       draft.target = index;
       draft.retries = null;
-      if (!injects(draft.mode)) draft.mode = "lost";
+      if (!injects(draft.mode) && !(draft.mode === "batch" && n.effect)) draft.mode = "lost";
       dialog.close();
       $(".map").classList.remove("expanded");
       refreshControls();
@@ -345,7 +359,7 @@ function render(animate = false) {
     '<main class="wrap">' +
     (page === "simulator"
       ? title() +
-        `<div class="workspace">${mapPanel(flow)}<aside class="card settings">${controls()}</aside></div>
+        `<div class="workspace">${mapPanel(flow, !!result.batch)}<aside class="card settings">${controls()}</aside></div>
     <section class="card results">${results()}</section>`
       : page === "compare"
         ? comparePage()
@@ -451,9 +465,25 @@ function chooseScenario(mode) {
   delete draft.replayPayload;
   draft.journal = isRecovery(mode) ? "atomic" : "off";
   draft.retries = null;
-  draft.target = isRecovery(mode) ? defaultTarget(flow.nodes, mode) : targets(flow)[0]?.index;
+  draft.target =
+    mode === "batch"
+      ? targets(flow).find((n) => n.effect)?.index
+      : isRecovery(mode)
+        ? defaultTarget(flow.nodes, mode)
+        : targets(flow)[0]?.index;
 }
 const actions = {
+  batchExample: () => {
+    load(demos[3]);
+    $(".results").scrollIntoView({ block: "start" });
+  },
+  swapScope: () => {
+    const { retried, retryScope } = result.batch;
+    draft = { ...options, retryScope: retried && retryScope === "failed" ? "all" : "failed" };
+    if (!retried) draft.retries = 1;
+    execute(false);
+    $(".results").scrollIntoView({ block: "start" });
+  },
   race: () => {
     flow = demos[0];
     candidate = demos[1];
@@ -482,7 +512,7 @@ const actions = {
       demos
         .map(
           (f, i) =>
-            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input"][i]}</small></span>${icon("ChevronRight")}</button>`,
+            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch", "Layers"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input", "Retry 50 items after one rejection"][i]}</small></span>${icon("ChevronRight")}</button>`,
         )
         .join("") + button("import", "Import workflow", "Upload"),
     ),
@@ -534,7 +564,8 @@ const actions = {
  <h3>2. Test a failure</h3><p>Pick a scenario, edit the test input and run a rehearsal. A lost response can repeat a successful action. A temporary failure happens before the first action. An outage rejects all attempts.</p>
  <h3>3. Check business effects</h3><p>Review the execution log and findings. Compare the order example with the keyed version to see how an idempotency key could prevent a duplicate charge. The provider must support that key.</p>
  <h3>4. Rehearse a redelivery</h3><p>Choose Concurrent webhooks and try Check then insert. Compare it with Atomic claim in the step journal. Use Interrupted delivery to stop after saving the order. In Unconfirmed action, set the provider response and elapsed time. Changed payload tests a conflicting write under the same event ID.</p>
- <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or emulate item batches. Unresolved branches show possible outcomes together.</p>
+ <h3>5. Count batch effects</h3><p>Choose Batch receipts from the workflow menu. Compare retrying the whole batch with retrying just the rejected item. Open Compare for an example with per-item keys.</p>
+ <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or infer real item counts. Partial batch failure isolates one action with synthetic items. Unresolved branches show possible outcomes together.</p>
  <p>The standalone file includes Inter and Lucide. License notices are embedded in its source.</p>`,
     ),
 };
@@ -552,7 +583,7 @@ document.addEventListener("click", (e) => {
       const entry = logbook.find((r) => r.runID === Number(restore));
       ({ flow, result, options, runID } = entry);
       draft = { ...options };
-      candidate = flow === demos[0] ? demos[1] : null;
+      candidate = candidates.get(flow) ?? null;
       page = "simulator";
       tab = "overview";
       return render();
@@ -581,15 +612,15 @@ document.addEventListener("click", (e) => {
 });
 app.addEventListener("change", (e) => {
   const { id, value } = e.target;
-  if (!["start", "target", "mode", "journal", "lookup"].includes(id)) return;
+  if (!["start", "target", "mode", "journal", "lookup", "retryScope"].includes(id)) return;
   if (id === "mode") chooseScenario(value);
-  else draft[id] = ["journal", "lookup"].includes(id) ? value : Number(value);
+  else draft[id] = ["journal", "lookup", "retryScope"].includes(id) ? value : Number(value);
   if (id === "target") draft.retries = null;
   refreshControls();
   $("#" + id).focus();
 });
 app.addEventListener("input", ({ target }) => {
-  if (["age", "timeout"].includes(target.id)) {
+  if (["age", "timeout", "items", "failItem"].includes(target.id)) {
     draft[target.id] = target.valueAsNumber;
     $(".run kbd").textContent = "Edited";
   }
