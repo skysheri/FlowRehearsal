@@ -20,7 +20,8 @@ const readOperation =
   /^(get|list|search|read|select|fetch|lookup|find|count|retrieve|download|check|watch)/i;
 
 export function parseJSON(text) {
-  if (new TextEncoder().encode(text).length > MAX_BYTES) throw Error("File exceeds the 4 MiB limit.");
+  if (new TextEncoder().encode(text).length > MAX_BYTES)
+    throw Error("File exceeds the 4 MiB limit.");
   try {
     return JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
@@ -92,7 +93,9 @@ function operand(value) {
     if (parts) return { path: parts[1].slice(1).split(".") };
     if (value.includes("{{") || value.startsWith("=") || value.length > 1024) return null;
   }
-  return value === null || ["boolean", "number", "string"].includes(typeof value) ? { value } : null;
+  return value === null || ["boolean", "number", "string"].includes(typeof value)
+    ? { value }
+    : null;
 }
 
 function conditionSpec(p) {
@@ -152,9 +155,31 @@ function keyPath(p) {
   return field?.path ? field : null;
 }
 
-export function prepare(raw) {
-  if (!isObject(raw) || !Array.isArray(raw.nodes) || !raw.nodes.length || !isObject(raw.connections))
-    throw Error("Choose a single n8n workflow export with nodes and connections.");
+// Editor downloads are objects. CLI exports can wrap even a single workflow
+// in an array. Keep indices explicit and never combine graphs from a backup.
+export function workflowList(raw) {
+  const list = Array.isArray(raw) ? raw : [raw];
+  if (!list.length || list.length > 1000)
+    throw Error("Choose an export with 1 to 1,000 workflows.");
+  for (const entry of list)
+    if (!isObject(entry) || !Array.isArray(entry.nodes) || !isObject(entry.connections))
+      throw Error("Choose an n8n workflow or a list of workflows with nodes and connections.");
+  return list;
+}
+
+export function selectWorkflow(raw, index) {
+  const list = workflowList(raw);
+  if (index === undefined && list.length > 1)
+    throw Error("Multiple workflows found. Choose a one-based workflow index.");
+  const number = index === undefined ? 1 : index;
+  if (!Number.isInteger(number) || number < 1 || number > list.length)
+    throw Error("Workflow index is outside the export.");
+  return list[number - 1];
+}
+
+export function prepare(input) {
+  const raw = selectWorkflow(input);
+  if (!raw.nodes.length) throw Error("Choose a workflow with at least one node.");
   if (raw.nodes.length > 300) throw Error("This version supports up to 300 nodes.");
   const byName = new Map(),
     ids = new Set(),
@@ -219,7 +244,12 @@ export function prepare(raw) {
       for (const link of group) {
         if (!byName.has(link?.node)) throw Error("A connection points to a missing node.");
         if (edges.length >= 1200) throw Error("This version supports up to 1,200 connections.");
-        const edge = { index: edges.length, from: byName.get(source), to: byName.get(link.node), port };
+        const edge = {
+          index: edges.length,
+          from: byName.get(source),
+          to: byName.get(link.node),
+          port,
+        };
         edges.push(edge);
         nodes[edge.from].outgoing.push(edge);
         nodes[edge.to].incoming.push(edge);

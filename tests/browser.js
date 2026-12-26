@@ -300,3 +300,109 @@ test("batch settings work offline at small widths and report invalid item number
   await click("swapScope");
   assert.match(await text(".batch"), /3 duplicates/);
 });
+
+test("five failures stay selected through history, selective retry and offline export", async () => {
+  await click("live");
+  await click("batchExample");
+  await click("tryMany");
+  assert.match(await text(".batch"), /45 duplicates/);
+  assert.equal(await page.locator(".batch .rejected").count(), 5);
+  assert.equal(await page.inputValue("#failItem"), "5,17,32-34");
+  await click("swapScope");
+  assert.match(await text(".batch"), /One effect per item/);
+  await click("export");
+  const download = page.waitForEvent("download");
+  await click("json");
+  const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+  assert.deepEqual(report.batch.failItems, [5, 17, 32, 33, 34]);
+  assert.equal(report.totals.attempts, 55);
+  await click("history");
+  await page.click('[data-restore="3"]');
+  assert.match(await text(".batch"), /45 duplicates/);
+  await page.fill("#failItem", "2,4-6");
+  await click("run");
+  assert.match(await text(".batch"), /46 duplicates/);
+  await page.fill("#failItem", "2,2-3");
+  await click("run");
+  assert.match(await text("dialog"), /distinct rejected items/);
+  await click("close");
+  assert.match(await text(".batch"), /46 duplicates/);
+  await page.fill("#failItem", '" data-test="inert');
+  await click("more");
+  assert.equal(await page.locator("#failItem[data-test]").count(), 0);
+  await page.fill("#items", "200");
+  await page.fill("#failItem", "1-200");
+  await click("run");
+  assert.equal(await page.locator(".batch .rejected").count(), 200);
+  for (const width of [320, 390, 720, 900, 1024]) {
+    await page.setViewportSize({ width, height: 820 });
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "many at " + width,
+    );
+  }
+});
+
+test("select a workflow from a backup and compare it with another entry without mixing them", async () => {
+  const other = example("order");
+  other.name = "<b>private-label</b>";
+  const backup = [other, example("batch"), example("batch-keyed")];
+  await click("import");
+  await upload(backup);
+  await page.waitForSelector("#workflowIndex");
+  assert.equal(await page.locator("#workflowIndex b").count(), 0);
+  assert.equal(await page.locator('[data-action="loadSelection"]').isDisabled(), true);
+  await choose("workflowIndex", "2");
+  await click("loadSelection");
+  assert.equal(await text("h1"), "Batch receipts");
+  assert.equal(await page.locator(".step").count(), 2);
+  await choose("mode", "batch");
+  await page.fill("#failItem", "1,5,8-10");
+  await click("run");
+  await click("compare");
+  await click("candidate");
+  await click("paste");
+  await page.fill("textarea", JSON.stringify(backup));
+  await click("apply");
+  await choose("workflowIndex", "3");
+  await click("loadSelection");
+  assert.match(await text(".compare-metrics"), /95 → 50/);
+  await click("export");
+  const download = page.waitForEvent("download");
+  await click("json");
+  const data = readFileSync(await (await download).path(), "utf8");
+  assert.doesNotMatch(data, /private-label|Batch receipts|Send receipts|example.invalid/);
+  assert.equal(JSON.parse(data).after.batch.passed, true);
+});
+
+test("cancel, invalid selection and single-workflow arrays leave imports predictable", async () => {
+  await click("import");
+  await upload([{ nodes: [], connections: {} }, example("approval")]);
+  await choose("workflowIndex", "1");
+  await click("loadSelection");
+  assert.match(await text("#validation"), /at least one/);
+  await click("close");
+  assert.equal(await text("h1"), "Order fulfillment");
+  await click("import");
+  await upload([example("approval")]);
+  await page.waitForFunction(() => !document.querySelector("dialog").open);
+  assert.equal(await text("h1"), "Order approval");
+});
+
+test("the same n8n export file can be selected again as a candidate", async () => {
+  const path = "examples/batch-backup.json";
+  await click("import");
+  await page.setInputFiles("#file", path);
+  await choose("workflowIndex", "1");
+  await click("loadSelection");
+  await choose("mode", "batch");
+  await click("run");
+  await click("tryMany");
+  await click("compare");
+  await click("candidate");
+  await page.setInputFiles("#file", path);
+  await choose("workflowIndex", "2");
+  await click("loadSelection");
+  assert.match(await text(".compare-metrics"), /45 → 0/);
+  assert.equal(await page.locator("#workflowIndex option").count(), 0);
+});

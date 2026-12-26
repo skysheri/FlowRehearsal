@@ -5,7 +5,7 @@ import batchKeyed from "../examples/batch-keyed.json";
 import { replayPanel, replayFields } from "./replay.js";
 import { version } from "../package.json";
 import { tourPage, halt, connectTour } from "./tour.js";
-import { prepare, parseJSON, KINDS, MAX_BYTES, isObject } from "../src/workflow.js";
+import { prepare, workflowList, parseJSON, KINDS, MAX_BYTES, isObject } from "../src/workflow.js";
 import { simulate, compare, scenarios, targets, injects, outcomes } from "../src/simulate.js";
 import { serialize } from "../src/report.js";
 import { icon, logo, service, escape as esc } from "./icons.js";
@@ -85,7 +85,7 @@ function defaults(f) {
   return {
     mode: f === demos[3] ? "batch" : demos.slice(0, 2).includes(f) ? "lost" : "normal",
     items: 50,
-    failItem: 33,
+    failItems: "33",
     retryScope: "all",
     target: targets(f)[0]?.index,
     start: f.starts[0].index,
@@ -371,29 +371,83 @@ function chooseFile() {
   file.value = "";
   file.click();
 }
-async function importFile(selected) {
-  if (!selected) return;
-  try {
-    if (selected.size > MAX_BYTES) throw Error("File exceeds the 4 MiB limit.");
-    const f = prepare(parseJSON(await selected.text()));
+function openExport(raw, kind) {
+  const list = workflowList(raw);
+  const use = (entry) => {
+    const f = prepare(entry);
     dialog.close();
-    if (uploadMode === "candidate") {
+    if (kind === "candidate") {
       candidate = f;
       render();
     } else load(f);
     toast("Workflow loaded locally");
+  };
+  if (list.length === 1) return use(list[0]);
+  const choices = list
+    .map((entry, i) => {
+      const name =
+        typeof entry.name === "string" && entry.name.trim()
+          ? entry.name.trim().slice(0, 200)
+          : "Untitled workflow";
+      return option(i + 1, "#" + (i + 1) + " · " + name, 0);
+    })
+    .join("");
+  modal(
+    kind === "candidate" ? "Choose a candidate" : "Choose a workflow",
+    `<p>${list.length} workflows found. Only the selected workflow will be loaded.</p>
+    ${field("workflowIndex", "Workflow", option(0, "Select a workflow", 0, true) + choices, icon("Workflow"))}
+    <p id="validation" role="alert"></p>
+    ${button("loadSelection", "Load selection", "Check", "btn primary")}`,
+  );
+  const picker = $("#workflowIndex");
+  const confirm = $('[data-action="loadSelection"]');
+  confirm.disabled = true;
+  picker.onchange = () => {
+    confirm.disabled = !Number(picker.value);
+    $("#validation").textContent = "";
+  };
+  confirm.onclick = () => {
+    try {
+      use(list[Number(picker.value) - 1]);
+    } catch (e) {
+      $("#validation").textContent = e.message;
+    }
+  };
+  // Drop the backup and its labels on cancel as well as after selection.
+  dialog.addEventListener(
+    "close",
+    () => {
+      confirm.onclick = picker.onchange = null;
+      picker.replaceChildren();
+    },
+    { once: true },
+  );
+  picker.focus();
+}
+async function importFile(selected) {
+  if (!selected) return;
+  const kind = uploadMode;
+  const source = $(".drop");
+  try {
+    if (selected.size > MAX_BYTES) throw Error("File exceeds the 4 MiB limit.");
+    const raw = parseJSON(await selected.text());
+    if (dialog.open && source?.isConnected && uploadMode === kind) openExport(raw, kind);
   } catch (e) {
-    error(e);
+    if (dialog.open && source?.isConnected) error(e);
   }
 }
-file.onchange = () => importFile(file.files[0]);
+file.onchange = () => {
+  const selected = file.files[0];
+  file.value = "";
+  return importFile(selected);
+};
 function importDialog(kind) {
   uploadMode = kind;
   modal(
     kind === "candidate" ? "Import candidate" : "Import workflow",
     `
     <button class="drop" data-action="pick">${icon("FileJson", 32)}<strong>Choose an n8n JSON file</strong>or drop it here · up to 4 MiB</button>
-    <p>In the n8n editor, open the workflow menu and select Download. Import one workflow at a time.</p>
+    <p>Choose an editor download or an n8n CLI export. For a backup with multiple workflows, select one to load.</p>
     <p>Files stay in this tab. The simulator never executes imported code or sends network requests.</p>
     ${button("paste", "Paste JSON instead", "Braces")}`,
   );
@@ -413,7 +467,7 @@ function editor(event, replay = false) {
   const input = replay ? (draft.replayPayload ?? revisedWrite(draft.event)) : draft.event;
   modal(
     title,
-    `<p>${replay ? "The first write uses Test input. Edit the second write at this step while keeping the original event ID. A difference stops the replay." : event ? "Use a sample JSON object. The model reads simple $json paths in conditions and idempotency headers. Run the rehearsal to apply changes." : "Paste a single workflow export. Up to 4 MiB."}</p>
+    `<p>${replay ? "The first write uses Test input. Edit the second write at this step while keeping the original event ID. A difference stops the replay." : event ? "Use a sample JSON object. The model reads simple $json paths in conditions and idempotency headers. Run the rehearsal to apply changes." : "Paste an editor download or an n8n CLI export. Up to 4 MiB."}</p>
   <textarea aria-label="JSON" spellcheck="false">${event ? esc(JSON.stringify(input, null, 2)) : ""}</textarea><p id="validation" role="alert"></p>
   ${button("apply", event ? "Apply input" : "Import workflow", "Check", "btn primary")}`,
   );
@@ -429,13 +483,7 @@ function editor(event, replay = false) {
           delete draft.replayPayload;
         }
         refreshControls();
-      } else {
-        const f = prepare(value);
-        if (uploadMode === "candidate") {
-          candidate = f;
-          render();
-        } else load(f);
-      }
+      } else return openExport(value, uploadMode);
       dialog.close();
     } catch (e) {
       $("#validation").textContent = e.message;
@@ -477,6 +525,11 @@ const actions = {
     load(demos[3]);
     $(".results").scrollIntoView({ block: "start" });
   },
+  tryMany: () => {
+    draft = { ...options, failItems: "5,17,32-34" };
+    execute(false);
+    $(".results").scrollIntoView({ block: "start" });
+  },
   swapScope: () => {
     const { retried, retryScope } = result.batch;
     draft = { ...options, retryScope: retried && retryScope === "failed" ? "all" : "failed" };
@@ -512,7 +565,7 @@ const actions = {
       demos
         .map(
           (f, i) =>
-            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch", "Layers"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input", "Retry 50 items after one rejection"][i]}</small></span>${icon("ChevronRight")}</button>`,
+            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch", "Layers"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input", "Compare full and selective retries for 50 items"][i]}</small></span>${icon("ChevronRight")}</button>`,
         )
         .join("") + button("import", "Import workflow", "Upload"),
     ),
@@ -564,7 +617,7 @@ const actions = {
  <h3>2. Test a failure</h3><p>Pick a scenario, edit the test input and run a rehearsal. A lost response can repeat a successful action. A temporary failure happens before the first action. An outage rejects all attempts.</p>
  <h3>3. Check business effects</h3><p>Review the execution log and findings. Compare the order example with the keyed version to see how an idempotency key could prevent a duplicate charge. The provider must support that key.</p>
  <h3>4. Rehearse a redelivery</h3><p>Choose Concurrent webhooks and try Check then insert. Compare it with Atomic claim in the step journal. Use Interrupted delivery to stop after saving the order. In Unconfirmed action, set the provider response and elapsed time. Changed payload tests a conflicting write under the same event ID.</p>
- <h3>5. Count batch effects</h3><p>Choose Batch receipts from the workflow menu. Compare retrying the whole batch with retrying just the rejected item. Open Compare for an example with per-item keys.</p>
+ <h3>5. Count batch effects</h3><p>Choose Batch receipts from the workflow menu. Try five rejections or enter a list such as 2,5-7. Compare a whole batch retry with retrying only rejected items. Open Compare for an example with per-item keys.</p>
  <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or infer real item counts. Partial batch failure isolates one action with synthetic items. Unresolved branches show possible outcomes together.</p>
  <p>The standalone file includes Inter and Lucide. License notices are embedded in its source.</p>`,
     ),
@@ -621,7 +674,8 @@ app.addEventListener("change", (e) => {
 });
 app.addEventListener("input", ({ target }) => {
   if (["age", "timeout", "items", "failItem"].includes(target.id)) {
-    draft[target.id] = target.valueAsNumber;
+    if (target.id === "failItem") draft.failItems = target.value;
+    else draft[target.id] = target.valueAsNumber;
     $(".run kbd").textContent = "Edited";
   }
 });

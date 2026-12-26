@@ -6,7 +6,7 @@ export const scenarios = {
   ...recoveryModes,
   batch: [
     "Partial batch failure",
-    "Test one action. One item gets a 503 before its effect. All others complete.",
+    "Test one action. Selected items get a 503 before completion. All others succeed.",
   ],
   normal: ["Normal run", "Deliver the event once. Every service responds."],
   replay: ["Duplicate event", "Deliver the same event twice, including its original identifiers."],

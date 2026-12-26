@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { statSync, readFileSync } from "node:fs";
-import { parseJSON, prepare, MAX_BYTES } from "../src/workflow.js";
+import { parseJSON, prepare, selectWorkflow, MAX_BYTES } from "../src/workflow.js";
 import { simulate, compare } from "../src/simulate.js";
 import { isRecovery } from "../src/recovery.js";
 import { serialize } from "../src/report.js";
@@ -14,7 +14,8 @@ const help = `FlowRehearsal · offline n8n workflow simulation
   --target NAME     Fault target or replay checkpoint (resume defaults to first write)
   --items 2..200    Synthetic items for batch (default 50)
   --fail-item N     One-based item rejected on the first pass (default 33 or last)
-  --retry-scope all|failed   Retry the whole batch or only the rejected item (default all)
+  --fail-items LIST  Multiple rejected items, e.g. 5,17,32-34 (instead of --fail-item)
+  --retry-scope all|failed   Retry the whole batch or only rejected items (default all)
   --journal atomic|check   Claim strategy for replay checks (default atomic)
   --lookup found|absent|unknown   Provider result in unknown (default found)
   --age SECONDS      Time since the unconfirmed attempt (default 60)
@@ -24,6 +25,8 @@ const help = `FlowRehearsal · offline n8n workflow simulation
   --retries 0..4    Override the target's retry count
   --event FILE      Test event as a JSON object
   --compare FILE    Rehearse a second workflow with the same scenario
+  --workflow-index N  One-based selection in a multi-workflow n8n CLI export
+  --candidate-index N  One-based selection in the --compare file
   --format text|json|markdown
   --fail-on duplicate|warning|regression|effects
   --help
@@ -54,6 +57,8 @@ function main() {
     "retries",
     "event",
     "compare",
+    "workflow-index",
+    "candidate-index",
     "format",
     "fail-on",
     "journal",
@@ -63,12 +68,14 @@ function main() {
     "replay-payload",
     "items",
     "fail-item",
+    "fail-items",
     "retry-scope",
   ];
   let parsed;
   try {
     parsed = parseArgs({
       allowPositionals: true,
+      tokens: true,
       options: {
         help: { type: "boolean", short: "h" },
         ...Object.fromEntries(keys.map((k) => [k, { type: "string" }])),
@@ -78,6 +85,9 @@ function main() {
     throw Error("Invalid option. See --help.");
   }
   const { values: v, positionals } = parsed;
+  for (const name of ["fail-item", "fail-items", "workflow-index", "candidate-index"])
+    if (parsed.tokens.filter((t) => t.kind === "option" && t.name === name).length > 1)
+      throw Error("Specify --" + name + " only once.");
   if (v.help) return process.stdout.write(help);
   if (positionals.length !== 1) throw Error("Provide one workflow file. See --help.");
   const policy = v["fail-on"];
@@ -90,7 +100,10 @@ function main() {
   if (v.journal !== undefined && (!recovery || !["check", "atomic"].includes(v.journal)))
     throw Error("Choose check or atomic with a replay scenario.");
   const batch = v.scenario === "batch";
-  if (!batch && [v.items, v["fail-item"], v["retry-scope"]].some((x) => x !== undefined))
+  if (
+    !batch &&
+    [v.items, v["fail-item"], v["fail-items"], v["retry-scope"]].some((x) => x !== undefined)
+  )
     throw Error("Batch options require the batch scenario.");
   if (policy === "effects" && !recovery && !batch)
     throw Error("Effect checks require a replay scenario with a journal or a batch.");
@@ -112,11 +125,23 @@ function main() {
     if (!/^\d+$/.test(value)) throw Error("Use whole seconds.");
     return Number(value);
   }
-  const flow = prepare(read(positionals[0]));
+  if (v["candidate-index"] !== undefined && !v.compare)
+    throw Error("A candidate index requires --compare.");
+  function loadExport(file, flag) {
+    const raw = read(file);
+    const value = v[flag];
+    if (value === undefined && Array.isArray(raw) && raw.length > 1)
+      throw Error("Multiple workflows found. Choose one with --" + flag + " (starting at 1).");
+    if (value !== undefined && !/^[1-9]\d*$/.test(value))
+      throw Error("Use a positive whole number for --" + flag + ".");
+    return prepare(selectWorkflow(raw, value === undefined ? undefined : Number(value)));
+  }
+  const flow = loadExport(positionals[0], "workflow-index");
   const options = {
     mode: v.scenario,
     items: itemNumber(v.items),
     failItem: itemNumber(v["fail-item"]),
+    failItems: v["fail-items"],
     retryScope: v["retry-scope"],
     journal: v.journal,
     lookup: v.lookup,
@@ -129,7 +154,7 @@ function main() {
     event: v.event ? read(v.event) : {},
   };
   const result = v.compare
-    ? compare(flow, prepare(read(v.compare)), options)
+    ? compare(flow, loadExport(v.compare, "candidate-index"), options)
     : simulate(flow, options);
   process.stdout.write(serialize(result, v.format));
   const checked = result.after ?? result;

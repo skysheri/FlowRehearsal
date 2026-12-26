@@ -168,3 +168,73 @@ test("batch flags reject misplaced, invalid or incompatible inputs", () => {
     assert.doesNotMatch(res.stderr, /private/);
   }
 });
+
+test("CLI checks every item after multiple rejections", () => {
+  const args = [
+    "examples/batch.json",
+    "--scenario",
+    "batch",
+    "--fail-on",
+    "effects",
+    "--fail-items",
+    "5,17,32-34",
+  ];
+  const full = cli(...args, "--format", "json");
+  assert.equal(full.status, 2);
+  assert.deepEqual(JSON.parse(full.stdout).batch.failItems, [5, 17, 32, 33, 34]);
+  assert.equal(cli(...args, "--retry-scope", "failed").status, 0);
+  assert.equal(cli(...args, "--retries", "0").status, 2);
+  assert.equal(cli(...args, "--fail-item", "5").status, 1);
+  assert.equal(cli(file, "--fail-items", "3-4").status, 1);
+  const res = cli(file, "--scenario", "batch", "--fail-items", "2,private-list");
+  assert.equal(res.status, 1);
+  assert.doesNotMatch(res.stderr, /private-list/);
+});
+
+test("the n8n CLI backup can supply both sides of a comparison", () => {
+  const backup = "examples/batch-backup.json";
+  const args = [
+    backup,
+    "--workflow-index",
+    "1",
+    "--compare",
+    backup,
+    "--candidate-index",
+    "2",
+    "--scenario",
+    "batch",
+    "--fail-items",
+    "5,17,32-34",
+    "--format",
+    "json",
+    "--fail-on",
+    "effects",
+  ];
+  const res = cli(...args);
+  assert.equal(res.status, 0);
+  const data = JSON.parse(res.stdout);
+  assert.equal(data.before.totals.effects, 95);
+  assert.equal(data.after.totals.effects, 50);
+  assert.equal(data.delta.duplicates, -45);
+  assert.equal(data.delta.protected, 45);
+  assert.doesNotMatch(res.stdout, /DemoBatch|DemoKeyed|mail\.example|Send receipts/);
+});
+
+test("ambiguous CLI selections and repeated flags fail without echoing user input", () => {
+  const backup = "examples/batch-backup.json";
+  assert.match(cli(backup).stderr, /--workflow-index/);
+  assert.match(cli(file, "--compare", backup).stderr, /--candidate-index/);
+  for (const args of [
+    [backup, "--workflow-index", "0"],
+    [backup, "--workflow-index", "3"],
+    [backup, "--workflow-index", "1", "--workflow-index", "2"],
+    [backup, "--workflow-index", "private-index"],
+    [file, "--candidate-index", "1"],
+    [file, "--scenario", "batch", "--fail-items", "1", "--fail-items", "2"],
+  ]) {
+    const res = cli(...args);
+    assert.equal(res.status, 1);
+    assert.equal(res.stdout, "");
+    assert.doesNotMatch(res.stderr, /private-index|DemoBatch|DemoKeyed/);
+  }
+});

@@ -42,6 +42,25 @@ Open **Compare** to check the keyed candidate. Back in **Simulator**, select **R
 
 The scenario isolates a single action with synthetic items. Retry scope is a choice for the rehearsal. Verify how your node and provider handle partial failures before relying on either strategy.
 
+## Five failures in the same batch
+
+In the [demo](https://skysheri.github.io/FlowRehearsal/), choose **Test batch retries** and then **Try five rejections**. You can also type `5,17,32-34` in **Rejected items** and run the rehearsal. The outlined cells mark the first-pass rejections.
+
+| Strategy for 50 receipts | Attempts | Receipts | Duplicates | Missing |
+| --- | ---: | ---: | ---: | ---: |
+| No retry | 50 | 45 | 0 | 5 |
+| Whole batch | 100 | 95 | 45 | 0 |
+| Rejected items only | 55 | 50 | 0 | 0 |
+| Whole batch with honored item keys | 100 | 50 | 0 | 0 |
+
+Select **Retry rejected items only** and open the execution log. Only items 5, 17, 32, 33 and 34 have a second attempt. Select **Retry whole batch** to restore the baseline before comparing it with a keyed candidate.
+
+## Compare two workflows in an n8n backup
+
+Open **Import workflow** and load [batch-backup.json](examples/batch-backup.json). Choose **#1 · Batch receipts**. Select **Partial batch failure**, enter `5,17,32-34` and run the rehearsal. In **Compare**, choose **Import candidate** and open the same file. Select **#2 · Batch receipts with item keys**. Duplicates should fall from **45 to 0** if the provider honors those keys.
+
+The importer accepts an editor object, a one-workflow array or a multi-workflow array. Each file can contain up to 1,000 workflows within 4 MiB. Check the selection each time you export a new backup. File order can change. [Formats tested with n8n CLI 2.50.20](docs/model.md#n8n-export-compatibility)
+
 ## Run the offline simulator
 
 1. Download **FlowRehearsal-offline.html** from [Releases](https://github.com/skysheri/FlowRehearsal/releases) and open it in a recent desktop browser. The app includes the fonts, icons, examples and simulation engine. No server, sign-in or installation is required.
@@ -60,7 +79,7 @@ You can also select the workflow title and choose **Order approval**. Set `body.
 | Interrupted delivery | Stop after a completed step and resume unfinished work. |
 | Unconfirmed action | Pause before recording completion. Test an expired claim and a provider lookup. |
 | Changed payload | Change the intended write under the same event and step. Block a conflict. |
-| Partial batch failure | Reject one item at one action. Count missing and repeated effects for each item. |
+| Partial batch failure | Reject selected items at one action. Count missing and repeated effects for each item. |
 | Normal run | Deliver one event with successful service responses. |
 | Duplicate event | Deliver the same event twice. Count repeated effects at each step. |
 | Lost response | Complete the first action, lose its response, then honor the retry budget. |
@@ -105,6 +124,14 @@ node bin/flowrehearsal.js examples/batch.json --scenario batch --retry-scope fai
 node bin/flowrehearsal.js examples/batch.json --scenario batch --compare examples/batch-keyed.json --format json
 ```
 
+Check two entries from the same backup with a single command. The candidate must produce one effect per item.
+
+```sh
+node bin/flowrehearsal.js examples/batch-backup.json --workflow-index 1 \
+  --compare examples/batch-backup.json --candidate-index 2 \
+  --scenario batch --fail-items 5,17,32-34 --format json --fail-on effects
+```
+
 | Option | Meaning |
 | --- | --- |
 | `--start NAME` | Select a trigger by exact name. Defaults to the first enabled trigger. |
@@ -112,7 +139,10 @@ node bin/flowrehearsal.js examples/batch.json --scenario batch --compare example
 | `--retries 0..4` | Override extra attempts at the target. Otherwise each workflow supplies its own setting. |
 | `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown`, `changed` or `batch` |
 | `--items` and `--fail-item` | Batch size (2–200, default 50) and one-based rejected item (default 33 or the last if smaller). |
-| `--retry-scope` | In a batch, retry `all` items (default) or only the `failed` item. |
+| `--fail-items LIST` | Rejected item numbers and inclusive ranges such as `5,17,32-34`. Use once, without `--fail-item`. Overlaps and out-of-range numbers are rejected. |
+| `--retry-scope` | In a batch, retry `all` items (default) or just the `failed` items. |
+| `--workflow-index N` | One-based position in the first export. Required for multiple workflows. |
+| `--candidate-index N` | One-based position in the `--compare` file. Required for multiple candidate workflows. |
 | `--journal` | `atomic` (single conditional claim) or `check` (separate read and write). New replay scenarios default to atomic. Plain `replay` keeps the original unguarded behavior unless a journal is selected. |
 | `--lookup` | Simulate `found`, `absent` or `unknown` for an unconfirmed action. |
 | `--age` and `--timeout` | Whole seconds since the first attempt and before reconciliation, respectively. Defaults are 60 and 30. |

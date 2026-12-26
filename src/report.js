@@ -66,8 +66,8 @@ export function serialize(result, format = "text") {
           b.firstSucceeded +
           " / " +
           b.items +
-          " completed · item " +
-          b.failItem +
+          (b.failItems.length === 1 ? " completed · item " : " completed · items ") +
+          b.failItems.join(", ") +
           " rejected (503)",
         "Retry scope · " + b.retryScope + " · " + b.retried + " items retried",
         "Final action · " + (run.totals.failures ? "failed" : "succeeded"),

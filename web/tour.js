@@ -103,7 +103,7 @@ export function tourPage(demos, sample) {
  <p>Race two deliveries of the sample order. Check each payment, order, receipt and notification.</p></div>
  <button class="btn primary" data-action="race">${icon("ListChecks", 18)} Test concurrent webhooks</button></section>
  <section class="replay-invite"><div><h2>${icon("Layers", 20)} One rejected receipt out of 50</h2>
- <p>Compare a full retry with retrying just item #33. Count the effects of each successful run.</p></div>
+ <p>Retry just item #33, then try five rejections and count the duplicate receipts.</p></div>
  <button class="btn" data-action="batchExample">${icon("Repeat2", 18)} Test batch retries</button></section>
  <div class="next"><h2>Explore your own n8n workflow</h2><p>Open the simulator to test failures, follow branches and export a report with names removed. Your JSON stays in this tab.</p><div class="calls"><button class="btn" data-action="simulator">${icon("Workflow")} Open simulator</button><a class="btn" href="https://github.com/skysheri/FlowRehearsal/releases/latest/download/FlowRehearsal-offline.html" rel="noreferrer">${icon("Download")} Offline app</a></div>
  <div class="demo-links"><button class="link" data-action="shareDemo">Copy example link</button><a class="link" href="https://github.com/skysheri/FlowRehearsal/issues" rel="noreferrer">Give feedback on GitHub</a></div></div>`;

@@ -4,12 +4,28 @@ A run estimates how one JSON event could travel through one exported workflow. A
 
 ## Execution
 
-* The importer accepts a single n8n workflow object with named nodes and a connections object. Files are limited to 4 MiB, 300 nodes and 1,200 main connections. Sticky notes are omitted.
+* The importer reads one workflow per side from an object or an array of up to 1,000 workflows. Files are limited to 4 MiB. Each selected workflow supports up to 300 nodes and 1,200 main connections. Sticky notes are omitted.
 * Main edges are processed in topological order. Cycles, missing nodes, duplicate names and duplicate nonempty IDs are rejected. The map uses this order independently of saved canvas positions.
 * Each reachable step receives at most one visit per delivery. Multiple incoming paths collapse to one visit. A failed branch stops independently. A real execution can schedule or cancel other branches differently.
 * Disabled nodes pass through their first output without a service call. Normal outputs use port 0. A configured error output uses port 1. Continue-on-fail can also forward on port 0.
 * Retry on Fail uses the exported maximum number of tries, defaulting to three attempts when enabled. The retry budget is capped at four extra attempts. The sidebar or CLI can override it for one target.
 * Transient rejection and lost acknowledgement affect the first attempt only. An outage fails all attempts. Regular service retries have no simulated delay. The journal uses explicit synthetic seconds for reconciliation. A failed attempt can still create an effect when the reply is lost.
+
+## n8n export compatibility
+
+We imported two inactive synthetic receipt workflows into a fresh local n8n CLI 2.50.20 database. We then used three export commands without running either workflow.
+
+| n8n CLI mode | Observed JSON | FlowRehearsal behavior |
+| --- | --- | --- |
+| `export:workflow --all --separate` | One object per file | Opens directly |
+| `export:workflow --id=…` | One-element array | Opens directly |
+| `export:workflow --all` | Array of two workflows | Requires an explicit selection on each side |
+
+The original exports produced matching CLI and offline Chromium reports for the same selected graph. [The sample backup](../examples/batch-backup.json) retains the exported nodes, connections and retry settings. We removed timestamps, sharing records, version IDs and version metadata. Automated tests compare this sample with both individual workflows, including a comparison using the same backup twice.
+
+Every array entry must have a nodes array and a connections object. Only the selected graph is modeled. Positions start at 1 even if two workflows have the same name. The selector displays names locally. Selection does not execute workflow code or copy backup metadata into reports. Test event files still require a single JSON object.
+
+This check covers the export envelopes and the modeled fields in these examples. It does not certify other n8n versions, archives of database entities, credentials, or the runtime behavior of a live node.
 
 ## Which operations count
 
@@ -36,15 +52,16 @@ An HTTP Request with enabled header parameters and an `Idempotency-Key` derived 
 
 This scenario isolates a single enabled effect. An ordinary walk with the test input establishes reachability. Unresolved upstream branches on the route must be resolved first. Only the chosen action contributes to the map, totals and log. No downstream deliveries, transformation, per-item branching or error routes are inferred.
 
-The simulator supplies 2–200 numbered synthetic items directly at the action. The example exports describe the action and its retry configuration. They do not generate a real batch in n8n. Exactly one request is rejected before its effect. All others complete, including later items. This models one possible partial failure. A real 503 alone does not establish that no write occurred.
+The simulator supplies 2–200 numbered synthetic items directly at the action. The example exports describe the action and its retry configuration. They do not generate a real batch in n8n. Every item selected by number or inclusive range is rejected before its effect. All others complete, including later items. This models one possible partial failure. A real 503 alone does not establish that no write occurred.
 
-With a positive retry budget, the next pass succeeds. The scope is a hypothetical choice between retrying every item and retrying the confirmed rejection alone. The latter requires a way to identify failed items reliably. Neither the scope nor the batch size is inferred from an n8n version. With zero retries the rejected item stays missing.
+With a positive retry budget, the next pass succeeds. The scope is a hypothetical choice between retrying every item and retrying only the confirmed rejections. The latter requires a way to identify failed items reliably. Neither the scope nor the batch size is inferred from an n8n version. With zero retries each rejected item stays missing. The final action counts as one failure, even when several items are missing.
 
 For this scenario only, an enabled HTTP Request header `Idempotency-Key` with the simple path `={{ $json.itemId }}` represents a unique synthetic value per item, stable on retry. Suppression assumes the provider honors each value. Other paths receive no such protection. Routing uses the original test event.
 
 - `totals.attempts` counts individual item calls. `totals.retries` counts extra passes. `batch.retried` counts items on that pass.
 - `totals.failures` counts the final failed action. A successful retry can still leave duplicates.
-- `log[].item` and `batch.failItem` start at 1. `batch.counts[0]` is the number of effects for item 1.
+- `log[].item` and the sorted entries in `batch.failItems` start at 1. The original `batch.failItem` remains a number for one rejection and is `null` for several. `batch.counts[0]` is the number of effects for item 1.
+- Rejections must be distinct and within the batch. With 50 items, `5,17,32-34` selects five. Retrying them in item order takes 55 total attempts. A full retry takes 100 attempts and can duplicate 45 effects.
 - `--fail-on effects` requires exactly one effect per item. On comparison it checks the candidate. A missing item fails even when no duplicates exist.
 
 ## Step journals and replay checks
