@@ -86,6 +86,8 @@ function defaults(f) {
     mode: f === demos[3] ? "batch" : demos.slice(0, 2).includes(f) ? "lost" : "normal",
     items: 50,
     failItems: "33",
+    lostItems: undefined,
+    timeoutItems: undefined,
     retryScope: "all",
     target: targets(f)[0]?.index,
     start: f.starts[0].index,
@@ -93,7 +95,8 @@ function defaults(f) {
     journal: "off",
     age: 60,
     timeout: 30,
-    lookup: "found",
+    lookup: f === demos[3] ? "unknown" : "found",
+    lookupAt: f === demos[3] ? 2 : 1,
     event: demos.includes(f) ? sample : {},
   };
 }
@@ -106,6 +109,8 @@ function load(f) {
 }
 function execute(animate = true) {
   try {
+    if (draft.mode === "batch" && !draft.failItems && !draft.lostItems && !draft.timeoutItems)
+      throw Error("Enter at least one rejected item, lost reply or timeout.");
     result = simulate(flow, draft);
   } catch (err) {
     error(err);
@@ -210,7 +215,7 @@ function trace(rows, source) {
   return `<div class="table-wrap"><table><thead><tr><th>Event</th><th>Node</th><th>Attempt</th><th>Outcome</th><th>Effect</th></tr></thead><tbody>${rows
     .map((l) => {
       const n = source.nodes[l.index];
-      return `<tr><td>#${l.delivery}${l.item ? " · Item " + l.item : ""}</td><td><button class="node-link" data-node="${l.index}">${logo(n, 18)}${esc(n.name)}</button></td><td>${l.attempt || "—"}</td><td>${outcomes[l.outcome]}</td><td>${l.duplicate ? '<b class="alert">Duplicate</b>' : l.effect ? KINDS[n.kind] : "—"}</td></tr>`;
+      return `<tr><td>#${l.delivery}${l.item ? " · Item " + l.item : ""}</td><td><button class="node-link" data-node="${l.index}">${logo(n, 18)}${esc(n.name)}</button></td><td>${l.at === undefined ? l.attempt || "—" : l.at + "s"}</td><td>${outcomes[l.outcome]}</td><td>${l.duplicate ? '<b class="alert">Duplicate</b>' : l.effect ? KINDS[n.kind] : l.effect === null ? "Unknown" : "—"}</td></tr>`;
     })
     .join("")}</tbody></table></div>`;
 }
@@ -233,7 +238,7 @@ function results() {
               ? `
     ${replayPanel(result, flow)}
     ${batchPanel(result, flow)}
-    <div class="metrics">${metric("Workflow", result.batch ? "Nodes tested" : "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
+    <div class="metrics">${metric("Workflow", result.batch ? "Nodes tested" : "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", result.batch?.unresolved ? "Known effects" : "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
     ${findings.length ? finding(findings[0], flow, true, true) : clean}
     ${findings.length > 1 ? button("findings", "View all " + findings.length + " findings", "ListChecks", "link all") : ""}`
               : findings.map((f) => finding(f, flow)).join("") || clean
@@ -306,7 +311,7 @@ function differences() {
     )
     .join("")}</div>
   <div class="table-wrap"><table><thead><tr><th>Step</th><th>Operation</th><th>Effects</th><th>Duplicates</th><th>Suppressed</th><th>Failures</th></tr></thead><tbody>${changes.join("")}</tbody></table></div>
-  <div class="summary"><h3>Candidate findings</h3>${after.findings.map((f) => finding(f, candidate, false)).join("") || clean}</div>`;
+  <div class="summary">${after.batch && (before.batch.unresolved || after.batch.unresolved) ? '<p class="batch-warning">Unknown items · ' + before.batch.unresolved + " → " + after.batch.unresolved + ". Effect counts include confirmed results only.</p>" : ""}<h3>Candidate findings</h3>${after.findings.map((f) => finding(f, candidate, false)).join("") || clean}</div>`;
 }
 function comparePage() {
   comparison = null;
@@ -510,6 +515,8 @@ function download(format) {
 }
 function chooseScenario(mode) {
   draft.mode = mode;
+  draft.lookup = mode === "batch" ? "unknown" : "found";
+  draft.lookupAt = mode === "batch" ? 2 : 1;
   delete draft.replayPayload;
   draft.journal = isRecovery(mode) ? "atomic" : "off";
   draft.retries = null;
@@ -520,22 +527,44 @@ function chooseScenario(mode) {
         ? defaultTarget(flow.nodes, mode)
         : targets(flow)[0]?.index;
 }
+function rerunBatch(changes) {
+  draft = { ...options, ...changes };
+  execute(false);
+  $(".results").scrollIntoView({ block: "start" });
+}
 const actions = {
+  tryMixed: () => {
+    if (page === "live") {
+      flow = demos[3];
+      candidate = candidates.get(flow);
+      page = "simulator";
+      draft = defaults(flow);
+    } else draft = { ...options };
+    Object.assign(draft, {
+      items: 8,
+      failItems: "2",
+      lostItems: "4",
+      timeoutItems: "6",
+      lookup: "unknown",
+      lookupAt: 2,
+      retryScope: "failed",
+    });
+    execute(false);
+    $(".results").scrollIntoView({ block: "start" });
+  },
+  tryFound: () => rerunBatch({ lookup: "found", lookupAt: 2 }),
+  tryAbsent: () => rerunBatch({ lookup: "absent", lookupAt: 2 }),
+  tryUnclear: () => rerunBatch({ lookup: "unknown" }),
   batchExample: () => {
     load(demos[3]);
     $(".results").scrollIntoView({ block: "start" });
   },
-  tryMany: () => {
-    draft = { ...options, failItems: "5,17,32-34" };
-    execute(false);
-    $(".results").scrollIntoView({ block: "start" });
-  },
+  tryMany: () => rerunBatch({ failItems: "5,17,32-34" }),
   swapScope: () => {
-    const { retried, retryScope } = result.batch;
-    draft = { ...options, retryScope: retried && retryScope === "failed" ? "all" : "failed" };
-    if (!retried) draft.retries = 1;
-    execute(false);
-    $(".results").scrollIntoView({ block: "start" });
+    const { retried, retryScope, lostItems, timeoutItems } = result.batch;
+    const full = retryScope === "failed" && (retried || lostItems.length || timeoutItems.length);
+    const budget = options.retries ?? flow.nodes[result.target].retries;
+    rerunBatch({ retryScope: full ? "all" : "failed", retries: budget ? options.retries : 1 });
   },
   race: () => {
     flow = demos[0];
@@ -618,6 +647,7 @@ const actions = {
  <h3>3. Check business effects</h3><p>Review the execution log and findings. Compare the order example with the keyed version to see how an idempotency key could prevent a duplicate charge. The provider must support that key.</p>
  <h3>4. Rehearse a redelivery</h3><p>Choose Concurrent webhooks and try Check then insert. Compare it with Atomic claim in the step journal. Use Interrupted delivery to stop after saving the order. In Unconfirmed action, set the provider response and elapsed time. Changed payload tests a conflicting write under the same event ID.</p>
  <h3>5. Count batch effects</h3><p>Choose Batch receipts from the workflow menu. Try five rejections or enter a list such as 2,5-7. Compare a whole batch retry with retrying only rejected items. Open Compare for an example with per-item keys.</p>
+ <h3>6. Resolve a timeout</h3><p>Try mixed failures. A 503 leaves a gap. A lost reply can hide a completed send. A timeout stays unknown until a status check settles it. After three inconclusive checks, review the operation manually. References in the report are synthetic.</p>
  <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or infer real item counts. Partial batch failure isolates one action with synthetic items. Unresolved branches show possible outcomes together.</p>
  <p>The standalone file includes Inter and Lucide. License notices are embedded in its source.</p>`,
     ),
@@ -665,7 +695,8 @@ document.addEventListener("click", (e) => {
 });
 app.addEventListener("change", (e) => {
   const { id, value } = e.target;
-  if (!["start", "target", "mode", "journal", "lookup", "retryScope"].includes(id)) return;
+  if (!["start", "target", "mode", "journal", "lookup", "lookupAt", "retryScope"].includes(id))
+    return;
   if (id === "mode") chooseScenario(value);
   else draft[id] = ["journal", "lookup", "retryScope"].includes(id) ? value : Number(value);
   if (id === "target") draft.retries = null;
@@ -673,8 +704,9 @@ app.addEventListener("change", (e) => {
   $("#" + id).focus();
 });
 app.addEventListener("input", ({ target }) => {
-  if (["age", "timeout", "items", "failItem"].includes(target.id)) {
-    if (target.id === "failItem") draft.failItems = target.value;
+  if (["age", "timeout", "items", "failItem", "lostItems", "timeoutItems"].includes(target.id)) {
+    if (["failItem", "lostItems", "timeoutItems"].includes(target.id))
+      draft[target.id === "failItem" ? "failItems" : target.id] = target.value || undefined;
     else draft[target.id] = target.valueAsNumber;
     $(".run kbd").textContent = "Edited";
   }

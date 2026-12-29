@@ -52,17 +52,33 @@ An HTTP Request with enabled header parameters and an `Idempotency-Key` derived 
 
 This scenario isolates a single enabled effect. An ordinary walk with the test input establishes reachability. Unresolved upstream branches on the route must be resolved first. Only the chosen action contributes to the map, totals and log. No downstream deliveries, transformation, per-item branching or error routes are inferred.
 
-The simulator supplies 2–200 numbered synthetic items directly at the action. The example exports describe the action and its retry configuration. They do not generate a real batch in n8n. Every item selected by number or inclusive range is rejected before its effect. All others complete, including later items. This models one possible partial failure. A real 503 alone does not establish that no write occurred.
+The simulator supplies 2–200 numbered synthetic items directly at the action. The example exports describe the action and its retry configuration. They do not generate a real batch in n8n. Each fault list accepts one-based numbers and inclusive ranges. A given item can appear only once across all lists. Unlisted items complete, even after an earlier rejection. This models one possible partial failure. A real 503 alone does not establish that no write occurred.
 
-With a positive retry budget, the next pass succeeds. The scope is a hypothetical choice between retrying every item and retrying only the confirmed rejections. The latter requires a way to identify failed items reliably. Neither the scope nor the batch size is inferred from an n8n version. With zero retries each rejected item stays missing. The final action counts as one failure, even when several items are missing.
+The first pass distinguishes three kinds of problems.
+
+- **Rejected** means a simulated 503 before any effect. A retry can fill the gap.
+- **Lost reply** means the effect occurred. A simulated provider check confirms it at 10 seconds. A selective retry skips it.
+- **Timeout** means the outcome is unknown. All timeout items share the selected provider result and decisive check in this rehearsal. A positive confirmation credits the original effect once. Confirmed absence creates a gap. Three unknown results require manual review.
+
+With a positive retry budget, a permitted second pass succeeds. The whole-batch policy replays every item only after all outcomes are known. The selective policy retries only confirmed gaps. An unresolved item is never retried, even when keys are enabled. Neither the scope nor the batch size is inferred from an n8n version. With zero retries each confirmed gap stays missing. The final action counts as one failed step if any item is missing or unresolved.
 
 For this scenario only, an enabled HTTP Request header `Idempotency-Key` with the simple path `={{ $json.itemId }}` represents a unique synthetic value per item, stable on retry. Suppression assumes the provider honors each value. Other paths receive no such protection. Routing uses the original test event.
 
+- `batch.firstSucceeded` counts acknowledged successes on the first pass. Status checks appear separately in the log.
 - `totals.attempts` counts individual item calls. `totals.retries` counts extra passes. `batch.retried` counts items on that pass.
 - `totals.failures` counts the final failed action. A successful retry can still leave duplicates.
 - `log[].item` and the sorted entries in `batch.failItems` start at 1. The original `batch.failItem` remains a number for one rejection and is `null` for several. `batch.counts[0]` is the number of effects for item 1.
 - Rejections must be distinct and within the batch. With 50 items, `5,17,32-34` selects five. Retrying them in item order takes 55 total attempts. A full retry takes 100 attempts and can duplicate 45 effects.
-- `--fail-on effects` requires exactly one effect per item. On comparison it checks the candidate. A missing item fails even when no duplicates exist.
+- `batch.lostItems` and `batch.timeoutItems` list the other first-pass faults. A `null` in `batch.counts` means unknown. `batch.unresolved` counts these entries separately from `batch.missing`. The total counts known effects only.
+- `--fail-on effects` requires exactly one confirmed effect per item. On comparison it checks the candidate. A missing item fails even when no duplicates exist.
+
+## Provider checks and manual review
+
+Each status check is a local observation. It consumes no attempt or retry budget. For batches the first check occurs at 10 simulated seconds. In **Unconfirmed action** the first check occurs at the selected elapsed time, provided the timeout has expired. Subsequent checks wait 20 and then 40 more seconds. A definitive answer ends the sequence immediately. No actual waiting or provider request takes place.
+
+The `reconciliations` array records each step or item, times, results and a decision of `found`, `absent` or `manual`. A manual decision keeps the operation blocked. Reports include run-local placeholders such as `event-1` and `event-1/step-2/item-6`. They do not contain the real event ID or idempotency value. These references cannot be used to query a live provider. No ticket, notification or background job is created.
+
+A real provider can show a stale record. Use `absent` only for authoritative confirmation that the action did not occur. An empty search result alone belongs in `unknown`.
 
 ## Step journals and replay checks
 
@@ -73,7 +89,7 @@ Each reachable side effect gets its own expected count of one. The key combines 
 * **Concurrent webhooks** alternates two workers at a controlled scheduling point. With `check` both can read an empty journal. With `atomic` a conditional insert creates a unique `started` row before the second worker can read it. The loser returns 202 and stops. A provider key can still suppress a duplicate payment when other effects repeat.
 * **Duplicate event** with a journal runs the workers sequentially. A completed step is skipped and a fully processed redelivery returns 200. Without a journal the original replay behavior remains available.
 * **Interrupted delivery** cuts the first walk immediately after the chosen action reaches `done`. The next delivery skips completed steps and finishes missing ones. The default checkpoint is the first data write or the first modeled effect. A replay occurs 60 synthetic seconds later.
-* **Unconfirmed action** leaves the chosen row `started`. The first call and any permitted retry share the event-and-step key. An unexpired row waits. At or after timeout a simulated provider lookup can confirm completion, confirm absence or leave the result unknown. Only confirmed absence with remaining budget permits a retry. The row records the new attempt time and spends one retry. The model assumes this retry succeeds. An inconclusive lookup or exhausted budget stops the run with a simulated 503. Counts for an unknown result cannot establish that nothing happened.
+* **Unconfirmed action** leaves the chosen row `started`. The first call and any permitted retry share the event-and-step key. An unexpired row waits. At or after timeout a simulated provider lookup can confirm completion, confirm absence or leave the result unknown. Only confirmed absence with remaining budget permits a retry. The row records the new attempt time and spends one retry. The model assumes this retry succeeds. Three inconclusive checks or an exhausted budget after confirmed absence stop the run with a simulated 503. Counts for an unknown result cannot establish that nothing happened.
 
 For journal scenarios with `--fail-on effects` the second response must be 2xx, every expected step must finish exactly once, and the two workers must avoid a conflicting claim. The check is per modeled step. Verify actual row counts, provider records, messages, key lifetimes and the sender’s response contract in staging. A real 202 response assumes the winning worker can durably finish or resume work.
 

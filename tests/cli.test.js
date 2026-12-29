@@ -238,3 +238,81 @@ test("ambiguous CLI selections and repeated flags fail without echoing user inpu
     assert.doesNotMatch(res.stderr, /private-index|DemoBatch|DemoKeyed/);
   }
 });
+
+test("CLI keeps unknown effects distinct from missing and duplicate ones", () => {
+  const args = [
+    "examples/batch.json",
+    "--scenario",
+    "batch",
+    "--items",
+    "8",
+    "--fail-item",
+    "2",
+    "--lost-items",
+    "4",
+    "--timeout-items",
+    "6",
+    "--retry-scope",
+    "failed",
+  ];
+  const result = cli(...args, "--fail-on", "effects", "--format", "json");
+  assert.equal(result.status, 2);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.batch.counts[5], null);
+  assert.equal(data.batch.unresolved, 1);
+  assert.equal(data.batch.missing, 0);
+  assert.equal(cli(...args, "--fail-on", "duplicate").status, 0);
+  assert.equal(
+    cli(...args, "--lookup", "found", "--lookup-at", "2", "--fail-on", "effects").status,
+    0,
+  );
+  assert.equal(
+    cli(...args, "--lookup", "absent", "--lookup-at", "3", "--fail-on", "effects").status,
+    0,
+  );
+  assert.match(cli(...args, "--format", "markdown").stdout, /MANUAL REVIEW/);
+});
+
+test("journal CLI supports a delayed decisive check without retrying an applied payment", () => {
+  const r = cli(
+    file,
+    "--scenario",
+    "unknown",
+    "--age",
+    "30",
+    "--lookup",
+    "found",
+    "--lookup-at",
+    "3",
+    "--fail-on",
+    "effects",
+    "--format",
+    "json",
+  );
+  assert.equal(r.status, 0);
+  const data = JSON.parse(r.stdout);
+  assert.equal(data.totals.retries, 0);
+  assert.deepEqual(
+    data.reconciliations[0].checks.map((c) => c.result),
+    ["unknown", "unknown", "found"],
+  );
+});
+
+test("misplaced and conflicting provider options fail closed", () => {
+  for (const flags of [
+    ["--lost-items", "4"],
+    ["--scenario", "unknown", "--timeout-items", "6"],
+    ["--scenario", "batch", "--lookup", "found"],
+    ["--scenario", "batch", "--timeout-items", "1", "--lookup-at", "1"],
+    ["--scenario", "batch", "--lost-items", "1", "--timeout-items", "1"],
+    ["--scenario", "batch", "--timeout-items", "1", "--age", "30"],
+    ["--scenario", "batch", "--lost-items", "private-number"],
+    ["--scenario", "unknown", "--lookup-at", "4"],
+    ["--scenario", "unknown", "--lookup-at", "2", "--lookup-at", "1"],
+  ]) {
+    const res = cli(file, ...flags);
+    assert.equal(res.status, 1);
+    assert.equal(res.stdout, "");
+    assert.doesNotMatch(res.stderr, /private-number/);
+  }
+});

@@ -406,3 +406,99 @@ test("the same n8n export file can be selected again as a candidate", async () =
   assert.match(await text(".compare-metrics"), /45 → 0/);
   assert.equal(await page.locator("#workflowIndex option").count(), 0);
 });
+
+test("mixed failures separate missing, completed and unresolved receipts offline", async () => {
+  await click("live");
+  await click("tryMixed");
+  assert.match(await text(".batch"), /0 duplicates · 0 missing · 1 unknown/);
+  assert.match(await text(".batch .effect-null"), /#6/);
+  assert.match(await text(".checks-list"), /Manual review/);
+  assert.equal(await page.locator(".checks-timeline span").count(), 4);
+  assert.equal(await page.locator(".effect-1").count(), 7);
+  await click("export");
+  const download = page.waitForEvent("download");
+  await click("json");
+  const data = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+  assert.equal(data.batch.counts[5], null);
+  assert.deepEqual(
+    data.reconciliations[1].checks.map((c) => c.at),
+    [10, 30, 70],
+  );
+  assert.equal(data.totals.attempts, 9);
+  await click("swapScope");
+  assert.match(await text(".batch"), /Whole batch held/);
+  assert.match(await text(".batch"), /1 missing · 1 unknown/);
+  await click("compare");
+  assert.match(await text(".batch-warning"), /Unknown items · 1 → 1/);
+  await click("simulator");
+  await click("swapScope");
+  await click("tryFound");
+  assert.match(await text(".batch"), /One effect per item/);
+  assert.equal(await page.locator(".effect-1").count(), 8);
+  assert.match(await text(".receipts"), /Items retried\s+1/);
+  await click("tryUnclear");
+  await click("tryAbsent");
+  assert.match(await text(".receipts"), /Items retried\s+2/);
+  await click("swapScope");
+  assert.match(await text(".batch"), /6 duplicates/);
+  await click("compare");
+  assert.match(await text(".compare-metrics"), /6 → 0/);
+  await click("history");
+  await page.click('[data-restore="2"]');
+  assert.equal(await page.inputValue("#timeoutItems"), "6");
+  assert.match(await text(".batch"), /Manual review/);
+  for (const width of [320, 375, 641, 780, 1024]) {
+    await page.setViewportSize({ width, height: 820 });
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "mixed at " + width,
+    );
+  }
+});
+
+test("custom failure ranges reject overlap and allow timeout-only batches", async () => {
+  await click("examples");
+  await page.click('[data-demo="3"]');
+  await page.click(".batch-extra summary");
+  await page.fill("#timeoutItems", "32-34");
+  await click("run");
+  assert.match(await text("dialog"), /only one first-pass/);
+  await click("close");
+  await page.fill("#failItem", "");
+  await page.fill("#lostItems", "4,5");
+  await choose("lookup", "absent");
+  await choose("lookupAt", "3");
+  await choose("retryScope", "failed");
+  await click("run");
+  assert.match(await text(".batch"), /One effect per item/);
+  assert.equal(await page.locator(".check-row").count(), 5);
+  assert.match(await text(".receipts"), /Items retried\s+3/);
+  await page.fill("#lostItems", "");
+  await choose("lookup", "unknown");
+  await click("run");
+  assert.equal(await page.locator(".effect-null").count(), 3);
+  assert.equal(await page.locator(".effect-0").count(), 0);
+  await click("log");
+  assert.match(await text(".results"), /Timed out · effect unknown/);
+  assert.match(await text(".results"), /70s/);
+});
+
+test("unconfirmed payment timeline stops on settlement and keeps review details private", async () => {
+  await choose("mode", "unknown");
+  await choose("lookupAt", "3");
+  await page.fill("#age", "30");
+  await click("run");
+  assert.equal(await page.locator(".checks-timeline span").count(), 3);
+  assert.match(await text(".checks-timeline"), /90s Already applied/);
+  assert.match(await text(".recovery"), /Checks passed/);
+  await choose("lookup", "unknown");
+  await click("run");
+  assert.match(await text(".recovery"), /Manual review · retry blocked/);
+  await click("export");
+  const download = page.waitForEvent("download");
+  await click("markdown");
+  const content = readFileSync(await (await download).path(), "utf8");
+  assert.match(content, /event-1\/step-2/);
+  assert.match(content, /30s unknown → 50s unknown → 90s unknown · MANUAL REVIEW/);
+  assert.doesNotMatch(content, /DEMO-1042|Charge card|stripe.com/);
+});

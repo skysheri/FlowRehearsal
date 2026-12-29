@@ -1,3 +1,4 @@
+import { reconcile } from "./reconcile.js";
 import { isObject, resolve } from "./workflow.js";
 
 export const recoveryModes = {
@@ -106,6 +107,8 @@ export function recover(flow, options, route) {
     (typeof id === "string" && id.trim() && id.length <= 512) || Number.isFinite(id)
       ? id
       : "synthetic-delivery";
+  const reconciliations = [];
+  let replayTime = age;
   const rows = new Map(),
     provider = new Set(),
     log = [],
@@ -169,8 +172,26 @@ export function recover(flow, options, route) {
           );
           return reply(503, "Awaiting reconciliation");
         }
-        record(lookup === "unknown" ? "unresolved" : lookup);
-        if (lookup === "found") {
+        const history = reconcile(
+          index,
+          null,
+          age,
+          lookup,
+          options.lookupAt === undefined ? 1 : options.lookupAt,
+        );
+        reconciliations.push(history);
+        for (const check of history.checks) {
+          record(
+            check.result === "unknown" ? "unresolved" : check.result,
+            0,
+            check.result === "found",
+          );
+          log.at(-1).at = check.at;
+          replayTime = check.at;
+        }
+        if (history.decision === "found") {
+          s.effects++;
+          provider.add(key);
           row.state = "done";
           s.protected++;
           continue;
@@ -181,13 +202,15 @@ export function recover(flow, options, route) {
             index,
             "unresolved",
             "Action needs review",
-            lookup === "unknown" ? "Provider lookup is inconclusive." : "No retries remain.",
+            lookup === "unknown"
+              ? "Three checks were inconclusive. The step is held for manual review."
+              : "No retries remain.",
             "Check the provider record before any further attempt.",
           );
           return reply(503, "Needs review");
         }
         row.remaining--;
-        row.attemptedAt = age;
+        row.attemptedAt = replayTime;
         s.retries++;
         retry = true;
       } else {
@@ -198,7 +221,7 @@ export function recover(flow, options, route) {
         row = {
           state: "started",
           payload: write,
-          attemptedAt: delivery === 1 || concurrent ? 0 : age,
+          attemptedAt: delivery === 1 || concurrent ? 0 : replayTime,
           remaining: index === target ? retries : null,
         };
         rows.set(key, row);
@@ -210,8 +233,8 @@ export function recover(flow, options, route) {
       const header = resolve(n.key, event);
       const keyed = typeof header === "string" ? !!header.trim() : Number.isFinite(header);
       const protectedCall = (keyed || (unknown && index === target)) && provider.has(key);
-      const effect = !protectedCall && (!lost || lookup === "found");
-      const duplicate = effect && s.effects > 0;
+      const effect = lost ? null : !protectedCall;
+      const duplicate = effect === true && s.effects > 0;
       if (effect) {
         s.effects++;
         provider.add(key);
@@ -321,5 +344,6 @@ export function recover(flow, options, route) {
     findings,
     traversed: route.traversed.filter((i) => log.some((l) => l.index === flow.edges[i].to)),
     recovery,
+    ...(reconciliations.length ? { reconciliations } : {}),
   };
 }

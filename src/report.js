@@ -15,6 +15,7 @@ export function report(run) {
     log,
     findings,
     traversed,
+    ...(run.reconciliations ? { reconciliations: run.reconciliations } : {}),
     ...(run.batch ? { batch: run.batch } : {}),
     ...(run.recovery ? { recovery: run.recovery } : {}),
   };
@@ -66,12 +67,28 @@ export function serialize(result, format = "text") {
           b.firstSucceeded +
           " / " +
           b.items +
-          (b.failItems.length === 1 ? " completed · item " : " completed · items ") +
-          b.failItems.join(", ") +
-          " rejected (503)",
-        "Retry scope · " + b.retryScope + " · " + b.retried + " items retried",
-        "Final action · " + (run.totals.failures ? "failed" : "succeeded"),
-        "Effects · " +
+          " acknowledged" +
+          (b.failItems.length
+            ? (b.failItems.length === 1 ? " · item " : " · items ") +
+              b.failItems.join(", ") +
+              " rejected (503)"
+            : ""),
+        ...(b.lostItems.length ? ["Lost replies · " + b.lostItems.join(", ")] : []),
+        ...(b.timeoutItems.length ? ["Timeouts · " + b.timeoutItems.join(", ")] : []),
+        "Retry scope · " +
+          b.retryScope +
+          " · " +
+          b.retried +
+          (b.retried === 1 ? " item retried" : " items retried"),
+        "Final action · " +
+          (b.held
+            ? "whole batch held"
+            : b.unresolved
+              ? "manual review"
+              : run.totals.failures
+                ? "failed"
+                : "succeeded"),
+        (b.unresolved ? "Known effects · " : "Effects · ") +
           run.totals.effects +
           " / " +
           b.items +
@@ -79,7 +96,8 @@ export function serialize(result, format = "text") {
           run.totals.duplicates +
           " duplicates · " +
           b.missing +
-          " missing",
+          " missing" +
+          (b.unresolved ? " · " + b.unresolved + " unknown" : ""),
       );
     }
     if (run.recovery) {
@@ -115,6 +133,25 @@ export function serialize(result, format = "text") {
           "- Delivery " + r.delivery + " · " + (r.status ?? "No response") + " · " + r.message,
         );
     }
+    if (run.reconciliations) {
+      lines.push("", heading + "Provider checks · synthetic references", "");
+      for (const row of run.reconciliations) {
+        lines.push(
+          "- " +
+            row.eventRef +
+            " · " +
+            row.keyRef +
+            " · " +
+            row.checks.map((c) => c.at + "s " + c.result).join(" → ") +
+            " · " +
+            (row.decision === "manual"
+              ? "MANUAL REVIEW · retry blocked"
+              : row.decision === "found"
+                ? "completion confirmed"
+                : "confirmed gap"),
+        );
+      }
+    }
     lines.push("", heading + "Findings", "");
     if (!run.findings.length) lines.push("No risks detected within the model.");
     for (const f of run.findings)
@@ -139,11 +176,14 @@ export function serialize(result, format = "text") {
           (l.index + 1) +
           " " +
           KINDS[run.stats[l.index].kind] +
-          " / attempt " +
-          l.attempt +
+          (l.at === undefined ? " / attempt " + l.attempt : " / " + l.at + "s") +
           " / " +
           outcomes[l.outcome] +
-          (l.effect ? " / " + (l.duplicate ? "duplicate" : "effect") : ""),
+          (l.effect
+            ? " / " + (l.duplicate ? "duplicate" : "effect")
+            : l.effect === null
+              ? " / unknown"
+              : ""),
       );
     lines.push("");
   }

@@ -15,9 +15,12 @@ const help = `FlowRehearsal · offline n8n workflow simulation
   --items 2..200    Synthetic items for batch (default 50)
   --fail-item N     One-based item rejected on the first pass (default 33 or last)
   --fail-items LIST  Multiple rejected items, e.g. 5,17,32-34 (instead of --fail-item)
-  --retry-scope all|failed   Retry the whole batch or only rejected items (default all)
+  --lost-items LIST  Completed items with lost replies, e.g. 4,7-8
+  --timeout-items LIST   Timed out items requiring status checks
+  --retry-scope all|failed   Retry the whole batch or confirmed gaps only (default all)
   --journal atomic|check   Claim strategy for replay checks (default atomic)
-  --lookup found|absent|unknown   Provider result in unknown (default found)
+  --lookup found|absent|unknown   Status for batch timeouts (default unknown) or unconfirmed action (default found)
+  --lookup-at 1..3   Decisive check for found or absent (batch default 2, unconfirmed action 1)
   --age SECONDS      Time since the unconfirmed attempt (default 60)
   --timeout SECONDS  Provider timeout (default 30)
   --replay-payload FILE   Replacement write at the changed checkpoint
@@ -69,6 +72,9 @@ function main() {
     "items",
     "fail-item",
     "fail-items",
+    "lost-items",
+    "timeout-items",
+    "lookup-at",
     "retry-scope",
   ];
   let parsed;
@@ -85,7 +91,16 @@ function main() {
     throw Error("Invalid option. See --help.");
   }
   const { values: v, positionals } = parsed;
-  for (const name of ["fail-item", "fail-items", "workflow-index", "candidate-index"])
+  for (const name of [
+    "fail-item",
+    "fail-items",
+    "lost-items",
+    "timeout-items",
+    "lookup",
+    "lookup-at",
+    "workflow-index",
+    "candidate-index",
+  ])
     if (parsed.tokens.filter((t) => t.kind === "option" && t.name === name).length > 1)
       throw Error("Specify --" + name + " only once.");
   if (v.help) return process.stdout.write(help);
@@ -102,7 +117,14 @@ function main() {
   const batch = v.scenario === "batch";
   if (
     !batch &&
-    [v.items, v["fail-item"], v["fail-items"], v["retry-scope"]].some((x) => x !== undefined)
+    [
+      v.items,
+      v["fail-item"],
+      v["fail-items"],
+      v["lost-items"],
+      v["timeout-items"],
+      v["retry-scope"],
+    ].some((x) => x !== undefined)
   )
     throw Error("Batch options require the batch scenario.");
   if (policy === "effects" && !recovery && !batch)
@@ -114,8 +136,19 @@ function main() {
   }
   if (v["replay-payload"] !== undefined && v.scenario !== "changed")
     throw Error("A second write requires the changed scenario.");
-  if (v.scenario !== "unknown" && [v.lookup, v.age, v.timeout].some((x) => x !== undefined))
-    throw Error("Provider settings require the unknown scenario.");
+  if (v.scenario !== "unknown" && [v.age, v.timeout].some((x) => x !== undefined))
+    throw Error("Elapsed time and provider timeout require the unknown scenario.");
+  if (
+    v.scenario !== "unknown" &&
+    v["timeout-items"] === undefined &&
+    (v.lookup !== undefined || v["lookup-at"] !== undefined)
+  )
+    throw Error("A provider lookup requires an unconfirmed action or timed out items.");
+  if (
+    v["lookup-at"] !== undefined &&
+    (!/^[1-3]$/.test(v["lookup-at"]) || (v.lookup ?? (batch ? "unknown" : "found")) === "unknown")
+  )
+    throw Error("Choose check 1, 2 or 3 with a decisive provider lookup.");
   if (recovery && v.retries !== undefined && v.scenario !== "unknown")
     throw Error("Only an unknown action can retry during replay checks.");
   if (["replay", "concurrent"].includes(v.scenario) && v.target !== undefined)
@@ -142,6 +175,9 @@ function main() {
     items: itemNumber(v.items),
     failItem: itemNumber(v["fail-item"]),
     failItems: v["fail-items"],
+    lostItems: v["lost-items"],
+    timeoutItems: v["timeout-items"],
+    lookupAt: v["lookup-at"] === undefined ? undefined : Number(v["lookup-at"]),
     retryScope: v["retry-scope"],
     journal: v.journal,
     lookup: v.lookup,

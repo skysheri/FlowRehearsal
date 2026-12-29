@@ -4,10 +4,7 @@ import { evaluateCondition, isObject, matchNode, resolve } from "./workflow.js";
 
 export const scenarios = {
   ...recoveryModes,
-  batch: [
-    "Partial batch failure",
-    "Test one action. Selected items get a 503 before completion. All others succeed.",
-  ],
+  batch: ["Partial batch failure", "Test rejections, lost replies and timeouts at one action."],
   normal: ["Normal run", "Deliver the event once. Every service responds."],
   replay: ["Duplicate event", "Deliver the same event twice, including its original identifiers."],
   lost: ["Lost response", "The service completes the first action, but the reply never arrives."],
@@ -32,6 +29,7 @@ export const outcomes = {
   success: "Completed",
   failed: "Service failure",
   lost: "Response lost",
+  timedOut: "Timed out · effect unknown",
   protected: "Repeat suppressed",
   skipped: "Disabled · passed through",
   yes: "True branch",

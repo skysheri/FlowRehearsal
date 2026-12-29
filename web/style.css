@@ -2326,3 +2326,39 @@ body {
 .batch .effect-0 { color: #98324b; background: #ffe4ed; }
 .batch .effect-1 { color: #066448; background: #ddf7ee; }
 .batch .effect-2 { color: #8c410a; background: #fff0dc; }
+
+/* Status checks use simulated time, separate from delivery attempts. */
+.batch-extra {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: #f5f6fd;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.batch-extra summary { cursor: pointer; font-weight: 580; }
+.batch-extra > .field { display: block; margin-top: 12px; }
+.batch-extra .select { background: white; }
+.checks-hint { display: block; margin-top: 8px; color: var(--muted); line-height: 1.45; }
+.batch .effect-null { color: #5136b6; background: #ede8ff; }
+.batch .many { margin-right: 18px; white-space: normal; }
+.checks-box { margin-bottom: 15px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.checks-box h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px 15px; background: #f5f6fd; font-size: 14px; }
+.checks-box h3 small { color: var(--muted); margin-left: auto; font-weight: 500; }
+.checks-list { max-height: 265px; overflow: auto; }
+.check-row { display: grid; grid-template-columns: 82px 1fr minmax(200px,auto); align-items: center; gap: 10px; padding: 13px 15px; font-size:13px; }
+.check-row + .check-row { border-top: 1px solid var(--line); }
+.checks-timeline, .check-alternatives { display: flex; flex-wrap: wrap; gap: 8px; }
+.checks-timeline span { background: #f3f5fc; border-radius: 7px; padding: 6px 9px; font-size: 12px; }
+.checks-timeline b { color: #5546c8; margin-right: 4px; font-weight: 620; }
+.check-alternatives { margin-bottom: 16px; }
+.recovery .checks-box p { border-top:1px solid var(--line); padding:10px 15px; margin:0; }
+.batch-warning { color: #90440e; }
+@media (max-width: 900px) {
+  .check-row { grid-template-columns: 1fr; }
+  .batch-extra { grid-column: 1 / -1; margin: 0; }
+}
+@media (max-width: 640px) {
+  .check-alternatives .btn { width: 100%; white-space: normal; }
+  .batch .recovery-title button { white-space: normal; }
+}

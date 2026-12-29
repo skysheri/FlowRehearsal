@@ -1,4 +1,5 @@
 import { icon, logo, escape as esc } from "./icons.js";
+import { lookupFields, providerPanel } from "./checks.js";
 import { outcomes } from "../src/simulate.js";
 
 export function replayPanel(run, flow) {
@@ -35,6 +36,7 @@ export function replayPanel(run, flow) {
   ${run.mode === "concurrent" ? `<button class="btn" data-action="swapClaim">${icon("Repeat2", 16)} ${r.journal === "atomic" ? "Try separate check" : "Try atomic claim"}</button>` : ""}</div>
   <p>${r.journal === "atomic" ? "One conditional write claims each event and step." : "Two separate operations check for a row and then insert it."} ${run.mode === "unknown" ? "Reconcile before retrying with the same event and step key." : "Each step should produce exactly one effect."}</p>
   <div class="receipts">${channels}</div>
+  ${providerPanel(run)}
   <div class="table-wrap" tabindex="0" aria-label="Step results"><table><thead><tr><th>Step</th><th>Effects / target</th><th>State</th><th>Last decision</th><th>Attempted at</th><th>Retries left</th></tr></thead><tbody>${rows}</tbody></table></div>
   </section>`;
 }
@@ -57,11 +59,7 @@ export function replayFields(draft, field, option) {
   }
   if (draft.mode !== "unknown") return "";
   return (
-    menu("lookup", "Provider lookup", "Search", [
-      ["found", "Already applied"],
-      ["absent", "Confirmed absent"],
-      ["unknown", "Still unknown"],
-    ]) +
+    lookupFields(draft, field, option) +
     `<div class="times">${[
       ["age", "Elapsed (s)", 0],
       ["timeout", "Timeout (s)", 1],
