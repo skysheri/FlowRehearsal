@@ -93,6 +93,21 @@ Each reachable side effect gets its own expected count of one. The key combines 
 
 For journal scenarios with `--fail-on effects` the second response must be 2xx, every expected step must finish exactly once, and the two workers must avoid a conflicting claim. The check is per modeled step. Verify actual row counts, provider records, messages, key lifetimes and the sender’s response contract in staging. A real 202 response assumes the winning worker can durably finish or resume work.
 
+## Effect acceptance test
+
+The `acceptance` scenario fixes one expected effect for each enabled action on the normal route. Resolve uncertain IF conditions and ambiguous outputs first. Choose a reachable action with `--target`. The CLI prefers the first reachable API change and otherwise the first reachable effect. Each test uses fresh state and the same synthetic input.
+
+| Test | What must happen |
+| --- | --- |
+| Sequential | Deliver twice in order. The journal acknowledges the replay and each action completes once. |
+| Concurrent | Interleave two deliveries. Check counts and require an uncontested claim even when a provider key masks a race. |
+| Outage | Reject the target once before any effect, with retries disabled. The failure must stop the branch. A continued error or a routed error output fails this alert check. |
+| Lost reply | Allow one possible retry. After the 30-second timeout, simulate inconclusive checks at 30, 50 and 90 seconds. Require a 503 hold, manual review and one attempt with zero retries. |
+
+The read-only observer summarizes the two fault runs. It assumes an Error Trigger is configured for a stopped production execution. It does not import an error workflow, infer the real alert configuration, notify a person or replay an action. Successful duplicates do not activate the observer. The manual review decision comes from the simulated provider checks. A passing hold check leaves the business outcome unknown. Use `--scenario unknown --lookup unknown --fail-on effects` to require actual completion in that case.
+
+The map, top-level totals, log and comparison deltas describe concurrent delivery. The report's `acceptance` section holds the four checks and synthetic incident references. `reconciliations` describes the lost-reply probe. `--fail-on effects` requires all four checks. Comparison requires matching reachable actions of the same kinds in both versions. Use a normal comparison to examine route changes. A change from passing to failing acceptance also fails `--fail-on regression`.
+
 ## Comparison and reports
 
 The same event, scenario and explicit retry override are used on both sides. Steps match by ID first and exact name second. If the selected entry or fault target disappears, comparison stops with an explanation. Select a shared entry or try a normal run. A lower effect count can mean a new failure, so read the failure column as well.

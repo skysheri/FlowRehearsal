@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 function cli(...args) {
   const res = spawnSync(process.execPath, ["bin/flowrehearsal.js", ...args], { encoding: "utf8" });
@@ -315,4 +318,52 @@ test("misplaced and conflicting provider options fail closed", () => {
     assert.equal(res.stdout, "");
     assert.doesNotMatch(res.stderr, /private-number/);
   }
+});
+
+test("acceptance gate distinguishes duplicate effects from contained fault probes", () => {
+  const args = ["examples/follow-up.json", "--scenario", "acceptance", "--fail-on", "effects"];
+  const check = cli(...args, "--journal", "check", "--format", "json");
+  assert.equal(check.status, 2);
+  const a = JSON.parse(check.stdout).acceptance;
+  assert.deepEqual(a.concurrent.statuses, [200, 200]);
+  assert.equal(a.sequential.passed, true);
+  assert.equal(a.concurrent.passed, false);
+  const guarded = cli(...args, "--target", "Create booking", "--format", "markdown");
+  assert.equal(guarded.status, 0);
+  assert.match(guarded.stdout, /Effect acceptance test · PASS/);
+  assert.match(guarded.stdout, /Concurrent · 200 \+ 202/);
+  assert.match(guarded.stdout, /Error Trigger · alert only/);
+  assert.match(guarded.stdout, /MANUAL REVIEW · retry blocked/);
+  assert.doesNotMatch(guarded.stdout, /Create booking|Booking follow-up/);
+});
+test("acceptance CLI respects the chosen step and refuses incompatible overrides", () => {
+  const args = ["examples/follow-up.json", "--scenario", "acceptance"];
+  const res = cli(...args, "--target", "Update CRM", "--format", "json");
+  assert.equal(res.status, 0);
+  assert.equal(JSON.parse(res.stdout).acceptance.failure.index, 3);
+  for (const flags of [
+    ["--target", "New inquiry"],
+    ["--retries", "1"],
+    ["--lookup", "found"],
+    ["--journal", "off"],
+    ["--items", "2"],
+  ])
+    assert.equal(cli(...args, ...flags).status, 1);
+});
+test("a missing failure alert can regress even with unchanged concurrent totals", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "flow-test-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = "examples/follow-up.json";
+  const candidate = join(folder, "continued.json");
+  const raw = JSON.parse(readFileSync(file, "utf8"));
+  raw.nodes[2].onError = "continueRegularOutput";
+  writeFileSync(candidate, JSON.stringify(raw));
+  const args = ["--scenario", "acceptance", "--fail-on", "regression", "--format", "json"];
+  const r = cli(file, "--compare", candidate, ...args);
+  assert.equal(r.status, 2);
+  const diff = JSON.parse(r.stdout);
+  assert.equal(diff.delta.duplicates, 0);
+  assert.equal(diff.delta.failures, 0);
+  assert.equal(diff.after.acceptance.failure.errorTrigger, false);
+  assert.equal(cli(candidate, "--compare", file, ...args).status, 0);
 });

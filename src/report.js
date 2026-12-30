@@ -16,6 +16,7 @@ export function report(run) {
     findings,
     traversed,
     ...(run.reconciliations ? { reconciliations: run.reconciliations } : {}),
+    ...(run.acceptance ? { acceptance: run.acceptance } : {}),
     ...(run.batch ? { batch: run.batch } : {}),
     ...(run.recovery ? { recovery: run.recovery } : {}),
   };
@@ -52,12 +53,40 @@ export function serialize(result, format = "text") {
           ? ""
           : " · Target #" +
             (run.target + 1) +
-            (run.recovery && run.retries === null
+            ((run.recovery || run.acceptance) && run.retries === null
               ? ""
               : " · Retries " + (run.retries ?? "from workflow"))),
       "",
     );
+    if (run.acceptance) lines.push("Totals and execution log cover the concurrent case.");
     for (const [k, v] of Object.entries(run.totals)) lines.push("- " + k + " = " + v);
+
+    if (run.acceptance) {
+      const a = run.acceptance;
+      const verdict = (ok) => (ok ? "PASS" : "REVIEW");
+      lines.push(
+        "",
+        heading + "Effect acceptance test · " + verdict(a.passed),
+        "Journal · " + a.journal + " · one effect per step in each delivery test",
+        "Sequential · " + a.sequential.statuses.join(" + ") + " · " + verdict(a.sequential.passed),
+        "Concurrent · " + a.concurrent.statuses.join(" + ") + " · " + verdict(a.concurrent.passed),
+      );
+      for (const row of a.steps)
+        lines.push(
+          `- #${row.index + 1} ${KINDS[row.kind]} · sequential ${row.sequential} / ${row.expected} · concurrent ${row.concurrent} / ${row.expected} · outage ${row.failure} · lost reply ${row.unknown}`,
+        );
+      lines.push("", heading + "Incident previews · synthetic references · no alerts sent");
+      for (const r of [a.failure, a.unknown]) {
+        const outcome = r.manualReview
+          ? "MANUAL REVIEW · retry blocked"
+          : r.errorTrigger
+            ? "Error Trigger · alert only"
+            : "Continued · no Error Trigger";
+        lines.push(
+          `- ${r.workflowRef} / ${r.executionRef} / ${r.eventRef} / #${r.index + 1} · ${r.state} · ${outcome} · attempts ${r.attempts} · retries ${r.retries} · ${verdict(r.passed)}`,
+        );
+      }
+    }
     if (run.batch) {
       const b = run.batch;
       lines.push(

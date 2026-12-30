@@ -49,7 +49,7 @@ export function replayFields(draft, field, option) {
       choices.map(([v, name]) => option(v, name, draft[key])).join(""),
       icon(glyph, 18),
     );
-  if (draft.mode === "replay" || draft.mode === "concurrent") {
+  if (["acceptance", "replay", "concurrent"].includes(draft.mode)) {
     const choices = [
       ["atomic", "Atomic claim"],
       ["check", "Check then insert"],

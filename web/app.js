@@ -1,4 +1,6 @@
 import { isRecovery, defaultTarget, revisedWrite } from "../src/recovery.js";
+import { acceptancePanel } from "./acceptance.js";
+import followUp from "../examples/follow-up.json";
 import { batchFields, batchPanel } from "./batch.js";
 import batch from "../examples/batch.json";
 import batchKeyed from "../examples/batch-keyed.json";
@@ -20,12 +22,13 @@ const $ = (q) => document.querySelector(q);
 const app = $("#app"),
   dialog = $("#dialog"),
   file = $("#file");
-const demos = [order, keyed, approval, batch].map(prepare);
+const demos = [order, keyed, approval, batch, followUp].map(prepare);
 const candidates = new Map([
   [demos[0], demos[1]],
   [demos[3], prepare(batchKeyed)],
 ]);
 const scenarioIcon = {
+  acceptance: "ListChecks",
   batch: "Layers",
   concurrent: "Split",
   resume: "History",
@@ -83,21 +86,28 @@ function error(err) {
 }
 function defaults(f) {
   return {
-    mode: f === demos[3] ? "batch" : demos.slice(0, 2).includes(f) ? "lost" : "normal",
+    mode:
+      f === demos[4]
+        ? "acceptance"
+        : f === demos[3]
+          ? "batch"
+          : demos.slice(0, 2).includes(f)
+            ? "lost"
+            : "normal",
     items: 50,
     failItems: "33",
     lostItems: undefined,
     timeoutItems: undefined,
     retryScope: "all",
-    target: targets(f)[0]?.index,
+    target: f === demos[4] ? defaultTarget(f.nodes, "acceptance") : targets(f)[0]?.index,
     start: f.starts[0].index,
     retries: null,
-    journal: "off",
+    journal: f === demos[4] ? "check" : "off",
     age: 60,
     timeout: 30,
     lookup: f === demos[3] ? "unknown" : "found",
     lookupAt: f === demos[3] ? 2 : 1,
-    event: demos.includes(f) ? sample : {},
+    event: f === demos[4] ? { eventId: "demo-inquiry-1" } : demos.includes(f) ? sample : {},
   };
 }
 function load(f) {
@@ -128,7 +138,7 @@ function execute(animate = true) {
   if (logbook.length > 20) logbook.pop();
   tab = "overview";
   render(animate);
-  if (animate && (result.recovery || result.batch)) {
+  if (animate && (result.acceptance || result.recovery || result.batch)) {
     $(".results").scrollIntoView({ block: "start" });
   } else if (animate)
     toast("Run #" + runID + " complete · " + result.totals.duplicates + " duplicate effects");
@@ -151,7 +161,10 @@ function field(key, label, items, glyph) {
 }
 function controls() {
   const effects = targets(flow).filter((n) => n.effect);
-  const pool = isRecovery(draft.mode) || draft.mode === "batch" ? effects : targets(flow),
+  const pool =
+      isRecovery(draft.mode) || ["acceptance", "batch"].includes(draft.mode)
+        ? effects
+        : targets(flow),
     fault = injects(draft.mode) || draft.mode === "batch",
     t = flow.nodes[draft.target];
   const pending = Object.keys(draft).some((k) => draft[k] !== options[k]);
@@ -168,7 +181,7 @@ function controls() {
             label,
             draft.mode,
             (injects(k) && !targets(flow).length) ||
-              ((isRecovery(k) || k === "batch") && !effects.length),
+              ((isRecovery(k) || ["acceptance", "batch"].includes(k)) && !effects.length),
           ),
         )
         .join(""),
@@ -176,7 +189,7 @@ function controls() {
     )}
     <p class="hint">${scenarios[draft.mode][1]}</p>
     ${
-      fault || ["resume", "unknown", "changed"].includes(draft.mode)
+      fault || ["acceptance", "resume", "unknown", "changed"].includes(draft.mode)
         ? field(
             "target",
             draft.mode === "resume" ? "Stop after" : "Target node",
@@ -223,7 +236,7 @@ function results() {
   const { totals: t, findings, log } = result;
   const tabs = {
     overview: ["Overview", "Activity", ""],
-    log: ["Execution log", "List", pill(log.length)],
+    log: [result.acceptance ? "Concurrent log" : "Execution log", "List", pill(log.length)],
     findings: ["Findings", "TriangleAlert", pill(findings.length)],
   };
   return `<div class="results-head"><nav>${Object.entries(tabs)
@@ -236,10 +249,11 @@ function results() {
         : `<div class="summary">${
             tab === "overview"
               ? `
+    ${acceptancePanel(result, flow)}
     ${replayPanel(result, flow)}
     ${batchPanel(result, flow)}
     <div class="metrics">${metric("Workflow", result.batch ? "Nodes tested" : "Nodes reached", t.reached, "blue", "<em> / " + t.nodes + "</em>")}${metric("Layers", result.batch?.unresolved ? "Known effects" : "Simulated effects", t.effects, "teal")}${metric("RefreshCw", "Retries", t.retries, "violet")}${metric("Copy", "Duplicate effects", t.duplicates, t.duplicates ? "orange" : "blue")}</div>
-    ${findings.length ? finding(findings[0], flow, true, true) : clean}
+    ${findings.length ? finding(findings[0], flow, true, true) : result.acceptance ? "" : clean}
     ${findings.length > 1 ? button("findings", "View all " + findings.length + " findings", "ListChecks", "link all") : ""}`
               : findings.map((f) => finding(f, flow)).join("") || clean
           }</div>`
@@ -291,7 +305,7 @@ function differences() {
     const renamed = label(flow, i) !== label(candidate, j);
     return `<tr><td>${label(flow, i)}${renamed ? " → " + label(candidate, j) : ""}</td><td>${!a ? "Added" : !b ? "Removed" : KINDS[b.kind]}</td>${["effects", "duplicates", "protected", "failures"].map((k) => `<td>${stats(a, k)} → ${stats(b, k)}</td>`).join("")}</tr>`;
   });
-  return `<div class="metrics compare-metrics">${[
+  return `${after.acceptance ? `<div class="intro">Effect acceptance test · ${before.acceptance.passed ? "Pass" : "Review"} → ${after.acceptance.passed ? "Pass" : "Review"} · Metrics show concurrent delivery</div>` : ""}<div class="metrics compare-metrics">${[
     ["effects", "Layers", "Effects"],
     ["duplicates", "Copy", "Duplicates"],
     ["protected", "ShieldCheck", "Suppressed"],
@@ -414,19 +428,19 @@ function openExport(raw, kind) {
   confirm.onclick = () => {
     try {
       use(list[Number(picker.value) - 1]);
+      clearPicker();
     } catch (e) {
       $("#validation").textContent = e.message;
     }
   };
-  // Drop the backup and its labels on cancel as well as after selection.
-  dialog.addEventListener(
-    "close",
-    () => {
-      confirm.onclick = picker.onchange = null;
-      picker.replaceChildren();
-    },
-    { once: true },
-  );
+  // The dialog close event is queued. Release the backup immediately on
+  // selection and keep the close listener for cancellation.
+  function clearPicker() {
+    dialog.removeEventListener("close", clearPicker);
+    confirm.onclick = picker.onchange = null;
+    picker.replaceChildren();
+  }
+  dialog.addEventListener("close", clearPicker);
   picker.focus();
 }
 async function importFile(selected) {
@@ -518,12 +532,12 @@ function chooseScenario(mode) {
   draft.lookup = mode === "batch" ? "unknown" : "found";
   draft.lookupAt = mode === "batch" ? 2 : 1;
   delete draft.replayPayload;
-  draft.journal = isRecovery(mode) ? "atomic" : "off";
+  draft.journal = isRecovery(mode) || mode === "acceptance" ? "atomic" : "off";
   draft.retries = null;
   draft.target =
     mode === "batch"
       ? targets(flow).find((n) => n.effect)?.index
-      : isRecovery(mode)
+      : isRecovery(mode) || mode === "acceptance"
         ? defaultTarget(flow.nodes, mode)
         : targets(flow)[0]?.index;
 }
@@ -533,6 +547,10 @@ function rerunBatch(changes) {
   $(".results").scrollIntoView({ block: "start" });
 }
 const actions = {
+  followUp: () => {
+    load(demos[4]);
+    $(".results").scrollIntoView({ block: "start" });
+  },
   tryMixed: () => {
     if (page === "live") {
       flow = demos[3];
@@ -594,7 +612,7 @@ const actions = {
       demos
         .map(
           (f, i) =>
-            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch", "Layers"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input", "Compare full and selective retries for 50 items"][i]}</small></span>${icon("ChevronRight")}</button>`,
+            `<button data-demo="${i}" class="choice">${icon(["Workflow", "ShieldCheck", "GitBranch", "Layers", "ListChecks"][i], 21)}<span><strong>${esc(f.name)}</strong><small>${["Lost response and a payment retry", "Same order with an idempotency key", "Conditional routing with sample input", "Compare full and selective retries for 50 items", "Check messages, bookings and CRM updates"][i]}</small></span>${icon("ChevronRight")}</button>`,
         )
         .join("") + button("import", "Import workflow", "Upload"),
     ),
@@ -648,6 +666,7 @@ const actions = {
  <h3>4. Rehearse a redelivery</h3><p>Choose Concurrent webhooks and try Check then insert. Compare it with Atomic claim in the step journal. Use Interrupted delivery to stop after saving the order. In Unconfirmed action, set the provider response and elapsed time. Changed payload tests a conflicting write under the same event ID.</p>
  <h3>5. Count batch effects</h3><p>Choose Batch receipts from the workflow menu. Try five rejections or enter a list such as 2,5-7. Compare a whole batch retry with retrying only rejected items. Open Compare for an example with per-item keys.</p>
  <h3>6. Resolve a timeout</h3><p>Try mixed failures. A 503 leaves a gap. A lost reply can hide a completed send. A timeout stays unknown until a status check settles it. After three inconclusive checks, review the operation manually. References in the report are synthetic.</p>
+ <h3>7. Check a booking</h3><p>Choose Booking follow-up. Compare one event delivered twice in sequence and in parallel. Try atomic claim. The outage preview models an Error Trigger for a stopped execution. The lost reply goes to a person after three inconclusive checks.</p>
  <h3>Model limits</h3><p>This is a simulation of one event, with one visit per reachable node per delivery. It supports acyclic main connections and simple IF / Filter tests. It does not evaluate arbitrary expressions, transform data or infer real item counts. Partial batch failure isolates one action with synthetic items. Unresolved branches show possible outcomes together.</p>
  <p>The standalone file includes Inter and Lucide. License notices are embedded in its source.</p>`,
     ),

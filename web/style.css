@@ -2362,3 +2362,44 @@ body {
   .check-alternatives .btn { width: 100%; white-space: normal; }
   .batch .recovery-title button { white-space: normal; }
 }
+
+/* Delivery tests and read-only fault previews */
+.case-status, .incidents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.case-status > div, .incidents article {
+  padding: 12px 15px;
+  font-size: 13px;
+  border-radius: 10px;
+  background: #f5f6fc;
+  overflow-wrap: anywhere;
+}
+.case-status > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.case-status .verdict { margin-left: auto; }
+.acceptance .incident-title { margin: 18px 0 0; overflow-wrap: anywhere; }
+.incidents h3 { margin: 0; font-size: 14px; }
+.incidents strong { display: block; margin-top: 6px; color: #854010; }
+@media (max-width: 720px) {
+  .case-status, .incidents { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .case-status > div { padding: 10px; }
+  .acceptance th, .acceptance td { padding: 10px; }
+}
+@media (max-width: 640px) {
+  .acceptance .table-wrap { max-height: 480px; }
+  .acceptance table, .acceptance tbody { display: block; }
+  .acceptance thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .acceptance tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 5px 0; }
+  .acceptance tr + tr { border-top: 1px solid var(--line); }
+  .acceptance td { border: 0; padding: 5px 12px; }
+  .acceptance td:first-child { grid-column: 1 / -1; }
+  .acceptance .node-link { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .acceptance td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 12px;
+    color: #555d77;
+  }
+}

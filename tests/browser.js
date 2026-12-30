@@ -502,3 +502,68 @@ test("unconfirmed payment timeline stops on settlement and keeps review details 
   assert.match(content, /30s unknown → 50s unknown → 90s unknown · MANUAL REVIEW/);
   assert.doesNotMatch(content, /DEMO-1042|Charge card|stripe.com/);
 });
+
+test("booking demo shows both successful deliveries, step counts and isolated fault previews", async () => {
+  await click("live");
+  await click("followUp");
+  assert.equal(await page.inputValue("#mode"), "acceptance");
+  assert.equal(await page.inputValue("#target"), "2");
+  assert.match(
+    await text(".case-status"),
+    /Sequential.*200 \+ 200.*Pass.*Concurrent.*200 \+ 200.*Review/s,
+  );
+  assert.equal(await page.locator(".acceptance tbody .review").count(), 3);
+  assert.match(
+    await text(".acceptance tbody tr:nth-child(2)"),
+    /Create booking.*1 \/ 1.*2 \/ 1.*failed.*unknown/s,
+  );
+  assert.match(
+    await text(".incidents"),
+    /Error Trigger · alert only.*Manual review · retry blocked/s,
+  );
+  assert.match(await text(".checks-box"), /30s.*50s.*90s/s);
+  await click("swapClaim");
+  assert.match(await text(".acceptance"), /Checks passed/);
+  assert.equal(await page.locator(".acceptance tbody .pass").count(), 6);
+  assert.match(await text(".case-status"), /200 \+ 202/);
+  await click("history");
+  await page.click('[data-restore="2"]');
+  assert.equal(await page.inputValue("#journal"), "check");
+  assert.equal(await page.locator(".acceptance tbody .review").count(), 3);
+});
+test("acceptance checks handle edited targets, continued failures and private imported labels", async () => {
+  const raw = example("follow-up");
+  raw.name = "Private <b>label</b>";
+  raw.nodes[3].onError = "continueRegularOutput";
+  await click("import");
+  await upload(raw);
+  await page.waitForSelector("text=Update CRM");
+  await choose("mode", "acceptance");
+  await choose("target", "3");
+  await click("run");
+  assert.match(await text(".incident-title"), /Private <b>label<\/b>/);
+  assert.match(await text(".incidents"), /Update CRM.*Continued · no Error Trigger/s);
+  assert.match(await text(".acceptance"), /Review needed/);
+  await click("export");
+  const pending = page.waitForEvent("download");
+  await click("json");
+  const body = readFileSync(await (await pending).path(), "utf8");
+  assert.doesNotMatch(body, /Private|Create booking|Update CRM/);
+  assert.equal(JSON.parse(body).acceptance.failure.errorTrigger, false);
+});
+test("booking example opens offline and keeps four results per step on mobile", async () => {
+  await page.setViewportSize({ width: 360, height: 840 });
+  await click("examples");
+  await page.click('[data-demo="4"]');
+  await page.waitForSelector(".acceptance");
+  assert.equal(await text("h1"), "Booking follow-up");
+  assert.equal(await page.locator(".acceptance tbody td[data-label]").count(), 12);
+  assert.ok(
+    await page
+      .locator(".acceptance .table-wrap")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await click("swapClaim");
+  assert.match(await text(".acceptance"), /Checks passed/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});

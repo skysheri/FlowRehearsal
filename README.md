@@ -19,6 +19,25 @@
 
 The demo uses a sample order and needs no sign-in. Imported JSON stays in the current tab. The offline download opens directly in the simulator.
 
+## Two successful replies, two bookings?
+
+Open [Test a booking](https://skysheri.github.io/FlowRehearsal/#follow-up) in the demo or choose **Booking follow-up** in the offline workflow menu. One inquiry should send one follow-up, create one booking and update the CRM once.
+
+| Delivery test | Replies | Follow-ups | Bookings | CRM updates |
+| --- | --- | ---: | ---: | ---: |
+| Sequential, check then insert | 200 + 200 | 1 | 1 | 1 |
+| Concurrent, check then insert | 200 + 200 | 2 | 2 | 2 |
+| Concurrent, **Try atomic claim** | 200 + 202 | 1 | 1 | 1 |
+
+The **Incident previews** section shows two separate fault tests at the selected step. An outage that stops execution shows an alert-only Error Trigger preview. A lost reply with three inconclusive checks goes to manual review. Neither preview repeats the booking. Successful duplicates are visible in the counts alone.
+
+```sh
+node bin/flowrehearsal.js examples/follow-up.json --scenario acceptance --journal check --fail-on effects
+node bin/flowrehearsal.js examples/follow-up.json --scenario acceptance --journal atomic --fail-on effects
+```
+
+The example exits **2** with separate checks and **0** with an atomic claim. Passing the lost-reply test means the action was held for review. Its outcome is still unknown. See [the four test cases](docs/model.md#effect-acceptance-test) for the scope of each check.
+
 ## When two webhooks arrive at once
 
 Select **Test concurrent webhooks** in the demo. Two simulated workers both see an empty journal. Both requests return 200. The order, payment, receipt and team notification each happen twice.
@@ -91,6 +110,7 @@ You can also select the workflow title and choose **Order approval**. Set `body.
 
 | Scenario | What the model does |
 | --- | --- |
+| Effect acceptance test | Check sequential and concurrent counts, a stopped failure and a manual hold. |
 | Concurrent webhooks | Interleave two deliveries at the journal claim. Compare atomic and separate writes. |
 | Interrupted delivery | Stop after a completed step and resume unfinished work. |
 | Unconfirmed action | Check the provider up to three times and hold unresolved actions for review. |
@@ -161,7 +181,7 @@ node bin/flowrehearsal.js examples/order.json --scenario unknown --lookup unknow
 | `--start NAME` | Select a trigger by exact name. Defaults to the first enabled trigger. |
 | `--target NAME` | Select the service affected by the fault. Defaults to the first modeled service for faults or the first reachable action for a batch. |
 | `--retries 0..4` | Override extra attempts at the target. Otherwise each workflow supplies its own setting. |
-| `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown`, `changed` or `batch` |
+| `--scenario` | `normal` (default), `replay`, `lost`, `transient`, `outage`, `concurrent`, `resume`, `unknown`, `changed`, `batch` or `acceptance` |
 | `--items` and `--fail-item` | Batch size (2–200, default 50) and one-based rejected item (default 33 or the last if smaller when no fault lists are supplied). |
 | `--fail-items LIST` | Rejected item numbers and inclusive ranges such as `5,17,32-34`. Use once, without `--fail-item`. Overlaps and out-of-range numbers are rejected. |
 | `--lost-items LIST` | Items that completed but lost their replies. The first check confirms them. |
@@ -177,7 +197,7 @@ node bin/flowrehearsal.js examples/order.json --scenario unknown --lookup unknow
 | `--event FILE` | JSON object for conditions and keys. Defaults to an empty object. |
 | `--compare FILE` | Evaluate a candidate against the first file. |
 | `--format` | `text`, `markdown` or `json` |
-| `--fail-on` | `duplicate`, `warning` (warning or high), `regression` (comparison only), or `effects` (journal or per-item batch checks) |
+| `--fail-on` | `duplicate`, `warning` (warning or high), `regression` (comparison only), or `effects` (journal, acceptance or per-item batch checks) |
 
 Exit code **0** means the run completed and any requested policy passed. **1** means invalid input. **2** means the policy failed. With two files, the duplicate, warning and effects policies apply to the candidate.
 

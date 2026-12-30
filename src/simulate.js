@@ -1,9 +1,14 @@
+import { acceptance, checkExpectations } from "./acceptance.js";
 import { simulateBatch } from "./batch.js";
 import { recover, isRecovery, recoveryModes, recoveryLabels } from "./recovery.js";
 import { evaluateCondition, isObject, matchNode, resolve } from "./workflow.js";
 
 export const scenarios = {
   ...recoveryModes,
+  acceptance: [
+    "Effect acceptance test",
+    "Compare sequential and concurrent deliveries. Test a failure and a lost reply at one step.",
+  ],
   batch: ["Partial batch failure", "Test rejections, lost replies and timeouts at one action."],
   normal: ["Normal run", "Deliver the event once. Every service responds."],
   replay: ["Duplicate event", "Deliver the same event twice, including its original identifiers."],
@@ -57,6 +62,12 @@ function settings(flow, options) {
 export function simulate(flow, options = {}) {
   const config = settings(flow, options);
   const { mode, start, target, retries, event } = config;
+  if (mode === "acceptance") {
+    const route = simulate(flow, { mode: "normal", start, event });
+    return acceptance(flow, options, route, (index) =>
+      simulate(flow, { mode: "outage", target: index, retries: 0, start, event }),
+    );
+  }
   if (
     isRecovery(mode) ||
     (mode === "replay" && options.journal !== undefined && options.journal !== "off")
@@ -293,6 +304,7 @@ export function compare(flow, other, options = {}) {
     return [n.index, alt?.index ?? null];
   });
   for (const n of other.nodes) if (!used.has(n.index)) pairs.push([null, n.index]);
+  if (before.acceptance) checkExpectations(before.acceptance, after.acceptance, pairs);
   return {
     before,
     after,

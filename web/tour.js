@@ -99,6 +99,9 @@ export function tourPage(demos, sample) {
  </div>
  <section class="follow"><div>${icon("ShieldCheck", 19)}<span>All effects are simulated. No live payments, emails or database writes.</span></div>
  <button data-action="details" class="link">How it works</button></section>
+ <section class="replay-invite" id="follow-up"><div><h2>${icon("ListChecks", 20)} Two successful runs. Two bookings?</h2>
+ <p>Count follow-ups, bookings and CRM updates. See when a failed or uncertain action needs attention.</p></div>
+ <button class="btn primary" data-action="followUp">${icon("ListChecks", 18)} Test a booking</button></section>
  <section class="replay-invite"><div><h2>${icon("Split", 20)} What if two webhooks arrive together?</h2>
  <p>Race two deliveries of the sample order. Check each payment, order, receipt and notification.</p></div>
  <button class="btn primary" data-action="race">${icon("ListChecks", 18)} Test concurrent webhooks</button></section>

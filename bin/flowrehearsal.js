@@ -10,8 +10,9 @@ const help = `FlowRehearsal · offline n8n workflow simulation
 
   node bin/flowrehearsal.js workflow.json [options]
 
-  --scenario normal|replay|lost|transient|outage|concurrent|resume|unknown|changed|batch  (default normal)
+  --scenario normal|replay|lost|transient|outage|concurrent|resume|unknown|changed|batch|acceptance  (default normal)
   --target NAME     Fault target or replay checkpoint (resume defaults to first write)
+  --scenario acceptance   Test both delivery orders and failure handling at --target
   --items 2..200    Synthetic items for batch (default 50)
   --fail-item N     One-based item rejected on the first pass (default 33 or last)
   --fail-items LIST  Multiple rejected items, e.g. 5,17,32-34 (instead of --fail-item)
@@ -111,7 +112,10 @@ function main() {
   if (policy === "regression" && !v.compare) throw Error("Regression checks require --compare.");
   if (v.retries !== undefined && !/^[0-4]$/.test(v.retries))
     throw Error("Expected 0 to 4 retries.");
-  const recovery = isRecovery(v.scenario) || (v.scenario === "replay" && v.journal !== undefined);
+  const recovery =
+    v.scenario === "acceptance" ||
+    isRecovery(v.scenario) ||
+    (v.scenario === "replay" && v.journal !== undefined);
   if (v.journal !== undefined && (!recovery || !["check", "atomic"].includes(v.journal)))
     throw Error("Choose check or atomic with a replay scenario.");
   const batch = v.scenario === "batch";
@@ -128,7 +132,9 @@ function main() {
   )
     throw Error("Batch options require the batch scenario.");
   if (policy === "effects" && !recovery && !batch)
-    throw Error("Effect checks require a replay scenario with a journal or a batch.");
+    throw Error(
+      "Effect checks require a replay scenario with a journal, an acceptance test or a batch.",
+    );
   function itemNumber(value) {
     if (value === undefined) return undefined;
     if (!/^\d+$/.test(value)) throw Error("Use whole numbers for batch items.");
@@ -195,10 +201,13 @@ function main() {
   process.stdout.write(serialize(result, v.format));
   const checked = result.after ?? result;
   if (
-    (policy === "effects" && !(checked.batch ?? checked.recovery).passed) ||
+    (policy === "effects" && !(checked.acceptance ?? checked.batch ?? checked.recovery).passed) ||
     (policy === "duplicate" && checked.totals.duplicates) ||
     (policy === "warning" && checked.findings.some((f) => f.severity !== "info")) ||
-    (policy === "regression" && (result.delta.duplicates > 0 || result.delta.failures > 0))
+    (policy === "regression" &&
+      (result.delta.duplicates > 0 ||
+        result.delta.failures > 0 ||
+        (result.before.acceptance?.passed && !checked.acceptance.passed)))
   )
     process.exitCode = 2;
 }

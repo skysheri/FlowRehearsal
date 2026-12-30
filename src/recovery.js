@@ -37,6 +37,8 @@ export const recoveryLabels = {
 export const isRecovery = (mode) => Object.hasOwn(recoveryModes, mode);
 export function defaultTarget(nodes, mode) {
   const effects = nodes.filter((n) => n.effect && !n.disabled);
+  if (mode === "acceptance")
+    return (effects.find((n) => n.kind === "request") ?? effects[0])?.index;
   return ((mode === "resume" && effects.find((n) => n.kind === "write")) || effects[0])?.index;
 }
 

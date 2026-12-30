@@ -1,0 +1,97 @@
+{
+  "name": "Booking follow-up",
+  "active": false,
+  "nodes": [
+    {
+      "id": "inquiry",
+      "name": "New inquiry",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        200
+      ],
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "example-inquiry"
+      }
+    },
+    {
+      "id": "follow-up",
+      "name": "Send follow-up",
+      "type": "n8n-nodes-base.slack",
+      "position": [
+        250,
+        200
+      ],
+      "typeVersion": 2.2,
+      "parameters": {
+        "resource": "message",
+        "operation": "post"
+      }
+    },
+    {
+      "id": "booking",
+      "name": "Create booking",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        500,
+        200
+      ],
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://calendar.example.invalid/bookings"
+      }
+    },
+    {
+      "id": "crm",
+      "name": "Update CRM",
+      "type": "n8n-nodes-base.hubspot",
+      "position": [
+        750,
+        200
+      ],
+      "typeVersion": 2.2,
+      "parameters": {
+        "resource": "contact",
+        "operation": "update"
+      }
+    }
+  ],
+  "connections": {
+    "New inquiry": {
+      "main": [
+        [
+          {
+            "node": "Send follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send follow-up": {
+      "main": [
+        [
+          {
+            "node": "Create booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create booking": {
+      "main": [
+        [
+          {
+            "node": "Update CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
